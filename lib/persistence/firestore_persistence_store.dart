@@ -13,17 +13,51 @@ import 'persistence_store.dart';
 /// wrapped [local] store. Writes are diffed against the last data seen from
 /// Firestore, so only records that changed on this device are written.
 ///
-/// Prototype only: sign-in is still the local mock, so Firestore security
-/// rules cannot tell users apart. Do not put real personal data in it.
+/// Private records carry a `_readers` field listing the Firebase Auth user IDs
+/// allowed to see them; firestore.rules enforces it. When a full collection
+/// read is refused, only the documents readable by [authUid] are loaded.
 class FirestorePersistenceStore implements PersistenceStore {
   FirestorePersistenceStore({
     required FirebaseFirestore firestore,
     required PersistenceStore local,
+    String? Function()? authUid,
   }) : _db = firestore,
-       _localStore = local;
+       _localStore = local,
+       _authUid = authUid ?? (() => null);
 
   final FirebaseFirestore _db;
   final PersistenceStore _localStore;
+  final String? Function() _authUid;
+
+  /// Field holding the auth user IDs allowed to read a private document.
+  static const readersField = '_readers';
+
+  /// Collections whose documents are only readable by their `_readers`.
+  static const privateCollections = {
+    'orders',
+    'conversations',
+    'meetupAgreements',
+    'notifications',
+    'reports',
+    'privateProductLocations',
+    'suspendedUserReasons',
+    'areaAlertSubscriptions',
+    'blockedUserPairs',
+    'safetyTipsAcknowledgedBy',
+  };
+
+  /// Fields every device recomputes from public data; storing them would make
+  /// each device rewrite other people's documents.
+  static const derivedFields = {
+    'users': ['rating', 'reviewCount'],
+    'products': ['sellerRating', 'sellerReviewCount'],
+  };
+
+  /// Private collections this device may only read through a `_readers`
+  /// query, for [_restrictedUid].
+  final Set<String> _restricted = {};
+  String? _restrictedUid;
+  String? _listeningUid;
 
   /// Envelope keys that hold lists of records with an `id` field.
   static const recordCollections = [
@@ -83,9 +117,10 @@ class FirestorePersistenceStore implements PersistenceStore {
   }
 
   void _listen() {
+    _listeningUid = _authUid();
     for (final name in _allCollections) {
       _subscriptions.add(
-        _db.collection(name).snapshots().listen((snapshot) {
+        _query(name).snapshots().listen((snapshot) {
           if (snapshot.metadata.hasPendingWrites) return;
           final known = _synced[name] ?? const {};
           final changed = snapshot.docChanges.any((change) {
@@ -93,11 +128,56 @@ class FirestorePersistenceStore implements PersistenceStore {
             if (change.type == DocumentChangeType.removed) {
               return known.containsKey(id);
             }
-            return known[id] != canonicalJson(change.doc.data());
+            return known[id] != _comparable(name, change.doc.data());
           });
           if (changed) _remoteChanges.add(null);
         }, onError: (Object error) => debugPrint('Firestore listen: $error')),
       );
+    }
+  }
+
+  /// Restarts the listeners when the signed-in user or the readable
+  /// collections changed, so they follow what this user may read.
+  Future<void> _relistenIfNeeded(Set<String> restrictedBefore) async {
+    if (_subscriptions.isEmpty) return;
+    if (_listeningUid == _authUid() &&
+        setEquals(restrictedBefore, _restricted)) {
+      return;
+    }
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    _subscriptions.clear();
+    _listen();
+  }
+
+  Query<Map<String, dynamic>> _query(String name) {
+    final collection = _db.collection(name);
+    if (!_restricted.contains(name)) return collection;
+    return collection.where(
+      readersField,
+      arrayContains: _authUid() ?? '-signed-out-',
+    );
+  }
+
+  /// Reads a whole collection, or only this user's documents when the rules
+  /// refuse the full read.
+  Future<Map<String, Map<String, dynamic>>> _readCollection(String name) async {
+    Future<Map<String, Map<String, dynamic>>> read() async {
+      final snapshot = await _query(name).get();
+      return {for (final doc in snapshot.docs) doc.id: doc.data()};
+    }
+
+    if (_restricted.contains(name)) {
+      return _authUid() == null ? {} : read();
+    }
+    if (!privateCollections.contains(name)) return read();
+    try {
+      return await read();
+    } on FirebaseException catch (error) {
+      if (error.code != 'permission-denied') rethrow;
+      _restricted.add(name);
+      return read();
     }
   }
 
@@ -108,11 +188,17 @@ class FirestorePersistenceStore implements PersistenceStore {
         ? <String, dynamic>{}
         : jsonDecode(localRaw) as Map<String, dynamic>;
 
+    final restrictedBefore = Set.of(_restricted);
+    if (_restrictedUid != _authUid()) {
+      // A different user (or an admin) may read more: try full reads again.
+      _restricted.clear();
+      _restrictedUid = _authUid();
+    }
     final remote = <String, Map<String, Map<String, dynamic>>>{};
     for (final name in _allCollections) {
-      final snapshot = await _db.collection(name).get();
-      remote[name] = {for (final doc in snapshot.docs) doc.id: doc.data()};
+      remote[name] = await _readCollection(name);
     }
+    await _relistenIfNeeded(restrictedBefore);
 
     // Empty database: keep local data (or seed data) and upload it on save.
     if (remote.values.every((docs) => docs.isEmpty)) {
@@ -127,7 +213,7 @@ class FirestorePersistenceStore implements PersistenceStore {
         for (final entry in remote.entries)
           entry.key: {
             for (final doc in entry.value.entries)
-              doc.key: canonicalJson(doc.value),
+              doc.key: _comparable(entry.key, doc.value),
           },
       });
 
@@ -156,7 +242,7 @@ class FirestorePersistenceStore implements PersistenceStore {
       }),
     );
 
-    final writes = <void Function(WriteBatch)>[];
+    final writes = <({String path, void Function(WriteBatch) apply})>[];
     final pending = <String, Map<String, String?>>{};
     for (final entry in documentsFromEnvelope(data).entries) {
       final name = entry.key;
@@ -166,22 +252,46 @@ class FirestorePersistenceStore implements PersistenceStore {
       for (final doc in desired.entries) {
         final json = canonicalJson(doc.value);
         if (known[doc.key] == json) continue;
-        writes.add((batch) => batch.set(collection.doc(doc.key), doc.value));
+        writes.add((
+          path: '$name/${doc.key}',
+          apply: (batch) => batch.set(collection.doc(doc.key), doc.value),
+        ));
         (pending[name] ??= {})[doc.key] = json;
       }
       for (final id in known.keys) {
         if (desired.containsKey(id)) continue;
-        writes.add((batch) => batch.delete(collection.doc(id)));
+        writes.add((
+          path: '$name/$id',
+          apply: (batch) => batch.delete(collection.doc(id)),
+        ));
         (pending[name] ??= {})[id] = null;
       }
     }
 
     for (var start = 0; start < writes.length; start += _maxBatchWrites) {
+      final chunk = writes.skip(start).take(_maxBatchWrites).toList();
       final batch = _db.batch();
-      for (final write in writes.skip(start).take(_maxBatchWrites)) {
-        write(batch);
+      for (final write in chunk) {
+        write.apply(batch);
       }
-      await batch.commit();
+      try {
+        await batch.commit();
+      } on FirebaseException catch (error) {
+        if (error.code != 'permission-denied') rethrow;
+        // One refused document fails the whole batch: write the rest alone.
+        for (final write in chunk) {
+          final single = _db.batch();
+          write.apply(single);
+          try {
+            await single.commit();
+          } on FirebaseException catch (error) {
+            if (error.code != 'permission-denied') rethrow;
+            // Recorded as synced so it is not retried on every save; the next
+            // reload brings back what the server holds.
+            debugPrint('Firestore refused ${write.path}');
+          }
+        }
+      }
     }
 
     for (final entry in pending.entries) {
@@ -201,11 +311,15 @@ class FirestorePersistenceStore implements PersistenceStore {
   static Map<String, Map<String, Map<String, dynamic>>> documentsFromEnvelope(
     Map<String, dynamic> data,
   ) {
+    final readers = _ReaderIndex(data);
     final result = <String, Map<String, Map<String, dynamic>>>{};
     for (final name in recordCollections) {
       result[name] = {
         for (final item in (data[name] as List? ?? const []))
-          docId((item as Map)['id'] as String): Map<String, dynamic>.from(item),
+          docId((item as Map)['id'] as String): _withoutDerived(
+            name,
+            Map<String, dynamic>.from(item),
+          ),
       };
     }
     for (final name in mapCollections) {
@@ -221,8 +335,27 @@ class FirestorePersistenceStore implements PersistenceStore {
           docId(value as String): {'value': value},
       };
     }
+    for (final name in privateCollections) {
+      for (final doc in result[name]!.values) {
+        doc[readersField] = readers.forDocument(name, doc);
+      }
+    }
     return result;
   }
+
+  static Map<String, dynamic> _withoutDerived(
+    String collection,
+    Map<String, dynamic> doc,
+  ) {
+    final fields = derivedFields[collection];
+    if (fields == null) return doc;
+    return Map.of(doc)..removeWhere((key, _) => fields.contains(key));
+  }
+
+  /// Canonical JSON of a document as read from Firestore, comparable with
+  /// what [documentsFromEnvelope] produces.
+  static String _comparable(String collection, Map<String, dynamic>? doc) =>
+      canonicalJson(doc == null ? null : _withoutDerived(collection, doc));
 
   /// Firestore doc IDs cannot contain `/` or be `.`/`..`.
   @visibleForTesting
@@ -284,5 +417,57 @@ class FirestorePersistenceStore implements PersistenceStore {
       await subscription.cancel();
     }
     await _remoteChanges.close();
+  }
+}
+
+/// Works out which signed-in phones may read each private document, from the
+/// app user IDs it names. Users who never verified a phone have no auth ID
+/// and are left out.
+class _ReaderIndex {
+  _ReaderIndex(Map<String, dynamic> data) {
+    for (final user in (data['users'] as List? ?? const [])) {
+      final map = user as Map;
+      final authUid = map['authUid'];
+      if (authUid is String && authUid.isNotEmpty) {
+        _authUidByUserId[map['id'] as String] = authUid;
+      }
+    }
+    for (final product in (data['products'] as List? ?? const [])) {
+      final map = product as Map;
+      _sellerByProductId[map['id'] as String] = '${map['sellerId']}';
+    }
+    for (final meetup in (data['meetupAgreements'] as List? ?? const [])) {
+      final map = meetup as Map;
+      if (map['status'] != 'accepted') continue;
+      (_acceptedMeetupUsersByProductId['${map['productId']}'] ??= {}).addAll([
+        '${map['proposerId']}',
+        '${map['responderId']}',
+      ]);
+    }
+  }
+
+  final _authUidByUserId = <String, String>{};
+  final _sellerByProductId = <String, String>{};
+  final _acceptedMeetupUsersByProductId = <String, Set<String>>{};
+
+  List<String> forDocument(String collection, Map<String, dynamic> doc) {
+    final userIds = switch (collection) {
+      'orders' || 'conversations' => [doc['buyerId'], doc['sellerId']],
+      'meetupAgreements' => [doc['proposerId'], doc['responderId']],
+      'notifications' => [doc['userId']],
+      'reports' => [doc['reporterId']],
+      'privateProductLocations' => [
+        _sellerByProductId[doc['key']],
+        ...?_acceptedMeetupUsersByProductId[doc['key']],
+      ],
+      'suspendedUserReasons' || 'areaAlertSubscriptions' => [doc['key']],
+      'blockedUserPairs' => '${doc['value']}'.split('|'),
+      'safetyTipsAcknowledgedBy' => [doc['value']],
+      _ => const <Object?>[],
+    };
+    final authUids = <String>{
+      for (final userId in userIds) ?_authUidByUserId[userId],
+    };
+    return authUids.toList()..sort();
   }
 }

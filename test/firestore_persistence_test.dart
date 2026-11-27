@@ -119,6 +119,84 @@ void main() {
     );
   });
 
+  test('private documents list who may read them; derived fields stay out', () {
+    final docs = FirestorePersistenceStore.documentsFromEnvelope({
+      'users': [
+        {'id': 'buyer', 'authUid': 'uid-b', 'rating': 4.5, 'reviewCount': 2},
+        {'id': 'seller', 'authUid': 'uid-s'},
+        {'id': 'seed', 'authUid': ''},
+      ],
+      'products': [
+        {'id': 'p1', 'sellerId': 'seller', 'sellerRating': 5.0},
+      ],
+      'orders': [
+        {'id': 'o1', 'buyerId': 'buyer', 'sellerId': 'seller'},
+        {'id': 'o2', 'buyerId': 'seed', 'sellerId': 'seller'},
+      ],
+      'meetupAgreements': [
+        {
+          'id': 'm1',
+          'productId': 'p1',
+          'proposerId': 'buyer',
+          'responderId': 'seller',
+          'status': 'accepted',
+        },
+      ],
+      'notifications': [
+        {'id': 'n1', 'userId': 'buyer'},
+      ],
+      'reports': [
+        {'id': 'r1', 'reporterId': 'buyer', 'reportedUserId': 'seller'},
+      ],
+      'privateProductLocations': {
+        'p1': {'exactLat': 1, 'exactLng': 2},
+      },
+      'blockedUserPairs': ['buyer|seller'],
+      'areaAlertSubscriptions': {
+        'seller': {'enabled': true},
+      },
+    });
+    List<Object?> readers(String collection, String id) =>
+        docs[collection]![id]![FirestorePersistenceStore.readersField] as List;
+
+    expect(readers('orders', 'o1'), ['uid-b', 'uid-s']);
+    expect(readers('orders', 'o2'), ['uid-s'], reason: 'no auth ID yet');
+    expect(readers('meetupAgreements', 'm1'), ['uid-b', 'uid-s']);
+    expect(readers('notifications', 'n1'), ['uid-b']);
+    expect(readers('reports', 'r1'), ['uid-b'], reason: 'not the reported user');
+    expect(readers('privateProductLocations', 'p1'), ['uid-b', 'uid-s']);
+    expect(readers('blockedUserPairs', 'buyer|seller'), ['uid-b', 'uid-s']);
+    expect(readers('areaAlertSubscriptions', 'seller'), ['uid-s']);
+
+    expect(docs['users']!['buyer']!.containsKey('rating'), isFalse);
+    expect(docs['users']!['buyer']!.containsKey('reviewCount'), isFalse);
+    expect(docs['products']!['p1']!.containsKey('sellerRating'), isFalse);
+    expect(
+      docs['products']!['p1']!.containsKey(
+        FirestorePersistenceStore.readersField,
+      ),
+      isFalse,
+      reason: 'listings are public',
+    );
+  });
+
+  test('a stored rating that differs is not rewritten', () async {
+    final db = FakeFirebaseFirestore();
+    final store = FirestorePersistenceStore(
+      firestore: db,
+      local: InMemoryPersistenceStore(),
+    );
+    await db.collection('users').doc('u1').set({
+      'id': 'u1',
+      'name': 'A',
+      'rating': 3.0,
+    });
+    await store.load();
+    await store.save('{"schemaVersion":1,"users":[{"id":"u1","name":"A",'
+        '"rating":4.0}]}');
+    expect((await db.collection('users').doc('u1').get()).data()?['rating'], 3);
+  });
+
   test('records deleted locally are deleted remotely', () async {
     final db = FakeFirebaseFirestore();
     final store = FirestorePersistenceStore(

@@ -1,16 +1,206 @@
 rules_version = '2';
 
-// PROTOTYPE RULES. The app signs in to Firebase anonymously before touching
-// Firestore, so these rules reject requests from outside the app (scripts,
-// scanners, direct REST calls without a sign-in token).
+// Per-user rules for dolp.
 //
-// dolp's own phone login is still a mock, so Firebase cannot tell dolp users
-// apart: any signed-in app install can read and write all data. Replace this
-// with per-user checks once real Firebase Authentication login is added.
+// Every app install signs in to Firebase: anonymously as a guest, or with a
+// verified phone number (OTP) as a member. Guests may only read public data.
+//
+// Public: users, products, reviews, pickupPoints, images,
+//         reservedListingPreviousStatus.
+// Private: everything else carries a `_readers` list of Firebase Auth user
+//          IDs (written by FirestorePersistenceStore) and only those phones
+//          (and admins) may read or change it.
+// Admins: a phone number in E.164 form (+66...) with a document in /admins,
+//         added by hand in the Firebase console. Clients cannot write there.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null;
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // A member: signed in with a verified phone number, not anonymously.
+    function hasPhone() {
+      return signedIn() && request.auth.token.get('phone_number', null) != null;
+    }
+
+    function isAdmin() {
+      return hasPhone() && exists(
+        /databases/$(database)/documents/admins/$(request.auth.token.phone_number));
+    }
+
+    // Thai numbers are stored as 0XXXXXXXXX; tokens carry +66XXXXXXXXX.
+    function phoneMatches(localPhone) {
+      return hasPhone() && localPhone is string
+        && localPhone.replace('^0', '+66') == request.auth.token.phone_number;
+    }
+
+    // True when the signed-in phone owns dolp account [userId].
+    function actsAs(userId) {
+      return hasPhone() && userId is string && get(
+        /databases/$(database)/documents/users/$(userId)).data.authUid == request.auth.uid;
+    }
+
+    // Fields each device recomputes from public reviews; older documents may
+    // still hold them, so dropping them does not count as a change.
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+        .difference(['rating', 'reviewCount', 'sellerRating', 'sellerReviewCount'].toSet());
+    }
+
+    function isReader() {
+      return signedIn() && request.auth.uid in resource.data._readers;
+    }
+
+    function willBeReader() {
+      return request.auth.uid in request.resource.data._readers;
+    }
+
+    // Default for private records: their readers may create, edit and delete
+    // them, and must stay readers after an edit.
+    function privateRead() {
+      return isAdmin() || isReader();
+    }
+    function privateCreate() {
+      return isAdmin() || (hasPhone() && willBeReader());
+    }
+    function privateUpdate() {
+      return isAdmin() || (hasPhone() && isReader() && willBeReader());
+    }
+    function privateDelete() {
+      return isAdmin() || (hasPhone() && isReader());
+    }
+
+    match /admins/{phoneNumber} {
+      allow read: if hasPhone() && phoneNumber == request.auth.token.phone_number;
+      allow write: if false;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn();
+      // Registration: the new account belongs to the phone that verified it.
+      allow create: if hasPhone()
+        && request.resource.data.id == userId
+        && request.resource.data.authUid == request.auth.uid
+        && phoneMatches(request.resource.data.phone)
+        && request.resource.data.role == 'member'
+        && request.resource.data.isSuspended == false;
+      allow update: if isAdmin()
+        // The owner (or the owner's phone claiming an older account) may edit
+        // their profile, but not their role, phone or suspension.
+        || ((resource.data.authUid == request.auth.uid || phoneMatches(resource.data.phone))
+            && hasPhone()
+            && request.resource.data.authUid == request.auth.uid
+            && !changedKeys().hasAny(['id', 'phone', 'role', 'isSuspended', 'suspensionReason']))
+        // The other side of a completed deal counts it on this profile.
+        || (hasPhone()
+            && changedKeys().hasOnly(['successfulDeals'])
+            && request.resource.data.successfulDeals == resource.data.successfulDeals + 1);
+      allow delete: if isAdmin();
+    }
+
+    match /products/{productId} {
+      allow read: if signedIn();
+      allow create: if isAdmin() || actsAs(request.resource.data.sellerId);
+      allow update: if isAdmin()
+        || (actsAs(resource.data.sellerId)
+            && request.resource.data.sellerId == resource.data.sellerId)
+        // A buyer's order reserves, sells or releases the listing.
+        || (hasPhone() && changedKeys().hasOnly(['status']));
+      allow delete: if isAdmin() || actsAs(resource.data.sellerId);
+    }
+
+    match /reviews/{reviewId} {
+      allow read: if signedIn();
+      allow create: if actsAs(request.resource.data.reviewerId);
+      allow update, delete: if isAdmin();
+    }
+
+    match /pickupPoints/{pointId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    match /images/{imageId} {
+      allow read: if signedIn();
+      allow create: if hasPhone();
+      allow update, delete: if isAdmin();
+    }
+
+    // Which status a reserved listing returns to; written by buyers too.
+    match /reservedListingPreviousStatus/{productId} {
+      allow read: if signedIn();
+      allow write: if hasPhone();
+    }
+
+    match /orders/{id} {
+      allow read: if privateRead();
+      allow create: if privateCreate();
+      allow update: if privateUpdate();
+      allow delete: if privateDelete();
+    }
+
+    match /conversations/{id} {
+      allow read: if privateRead();
+      allow create: if privateCreate();
+      allow update: if privateUpdate();
+      allow delete: if privateDelete();
+    }
+
+    match /meetupAgreements/{id} {
+      allow read: if privateRead();
+      allow create: if privateCreate();
+      allow update: if privateUpdate();
+      allow delete: if privateDelete();
+    }
+
+    match /privateProductLocations/{id} {
+      allow read: if privateRead();
+      allow create: if privateCreate();
+      allow update: if privateUpdate();
+      allow delete: if privateDelete();
+    }
+
+    match /areaAlertSubscriptions/{id} {
+      allow read: if privateRead();
+      allow create: if privateCreate();
+      allow update: if privateUpdate();
+      allow delete: if privateDelete();
+    }
+
+    match /blockedUserPairs/{id} {
+      allow read: if privateRead();
+      allow create: if privateCreate();
+      allow update: if privateUpdate();
+      allow delete: if privateDelete();
+    }
+
+    match /safetyTipsAcknowledgedBy/{id} {
+      allow read: if privateRead();
+      allow create: if privateCreate();
+      allow update: if privateUpdate();
+      allow delete: if privateDelete();
+    }
+
+    // Members notify each other (new order, new message), so anyone with a
+    // phone may create one; only its reader may read, mark or delete it.
+    match /notifications/{id} {
+      allow read: if privateRead();
+      allow create: if hasPhone();
+      allow update: if privateUpdate();
+      allow delete: if privateDelete();
+    }
+
+    // The reporter sees their own report; only admins resolve it.
+    match /reports/{id} {
+      allow read: if privateRead();
+      allow create: if privateCreate();
+      allow update, delete: if isAdmin();
+    }
+
+    match /suspendedUserReasons/{id} {
+      allow read: if privateRead();
+      allow write: if isAdmin();
     }
   }
 }

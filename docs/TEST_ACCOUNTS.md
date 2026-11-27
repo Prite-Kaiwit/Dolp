@@ -28,8 +28,12 @@ or submit a report.
 ## Test cautions
 
 - Test numbers are intentionally predictable; remove them before real use.
-- Firestore rules admit any signed-in client, so any signed-in user can still
-  read and write all data until per-user rules are added.
+- Firestore rules are per user. The admin test number works as admin only
+  because `admins/+66800000009` exists in Firestore; delete that document
+  (and add the real admin's number) before real use.
+- Seed chats, orders and other private records list only accounts that have
+  signed in with OTP as readers. After a test account signs in for the first
+  time, sign in once as admin so the admin device rewrites those reader lists.
 - Admin role checks are not a substitute for authenticated server-side access
   control.
 - Seed fixtures can be changed by tests during a run. Reinitializing AppState

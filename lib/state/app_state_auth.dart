@@ -32,7 +32,16 @@ extension AppStateAuth on AppState {
     currentUser = user;
     lastLoginError = null;
     notifyListeners();
+    _reloadForSignedInUser();
     return PhoneSignInResult.signedIn;
+  }
+
+  /// Private records (chats, orders, notifications) are only readable by the
+  /// phone that owns them, so fetch them again once the session changes.
+  void _reloadForSignedInUser() {
+    if (_initialized && _store is FirestorePersistenceStore) {
+      unawaited(reloadFromStore());
+    }
   }
 
   /// Creates an account for [phone] after its OTP was verified.
@@ -67,6 +76,7 @@ extension AppStateAuth on AppState {
     currentUser = user;
     lastLoginError = null;
     notifyListeners();
+    _reloadForSignedInUser();
     return true;
   }
 
@@ -137,9 +147,12 @@ extension AppStateAuth on AppState {
     if (_initialized) unawaited(flush());
     if (wasLoggedIn) {
       unawaited(
-        phoneAuth.signOut().catchError(
-          (Object error) => debugPrint('Phone sign-out failed: $error'),
-        ),
+        phoneAuth
+            .signOut()
+            .then((_) => _reloadForSignedInUser())
+            .catchError(
+              (Object error) => debugPrint('Phone sign-out failed: $error'),
+            ),
       );
     }
   }

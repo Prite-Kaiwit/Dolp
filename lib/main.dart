@@ -35,6 +35,7 @@ Future<PersistenceStore> _createStore() async {
     return FirestorePersistenceStore(
       firestore: FirebaseFirestore.instance,
       local: local,
+      authUid: () => auth.currentUser?.uid,
     );
   } catch (error) {
     // Without Firebase, sign-in falls back to the fixed test code 123456.

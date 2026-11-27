@@ -5,11 +5,15 @@ and donating second-hand items. Buyers find listings within a chosen radius,
 chat with the seller, agree on a meetup, and pay cash or transfer at handover.
 
 > **Prototype only.** Shared data is stored in Cloud Firestore (Android and
-> web); the signed-in session stays on the device. The app signs in to
-> Firebase anonymously and Firestore rules only admit signed-in clients, but
-> dolp's own login is still mocked, so any app install can read and write all
-> data. Use test data only.
-> Sign-in uses Firebase phone OTP; admin checks still run in the client.
+> web); the signed-in session stays on the device. Guests sign in to Firebase
+> anonymously and members with phone OTP. [firestore.rules](firestore.rules)
+> lets everyone signed in read public data (listings, profiles, reviews) but
+> only the people involved read chats, orders, notifications, reports and exact
+> addresses; admins are phones listed in the `admins` collection. Profiles,
+> including phone numbers, are still readable by every signed-in install.
+> Run the rules tests with
+> `firebase emulators:exec --only firestore --project demo-dolp "npm --prefix firestore-rules-test test"`
+> (after `npm --prefix firestore-rules-test install`).
 > See [docs/FEATURE_STATUS.md](docs/FEATURE_STATUS.md) for what is and isn't
 > implemented.
 

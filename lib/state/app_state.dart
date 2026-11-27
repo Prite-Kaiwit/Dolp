@@ -29,6 +29,7 @@ import '../utils/shop_validation.dart';
 import '../models/shop_profile.dart';
 import '../utils/json_helpers.dart';
 import '../auth/phone_auth_service.dart';
+import '../persistence/firestore_persistence_store.dart';
 import '../persistence/in_memory_persistence_store.dart';
 import '../persistence/persistence_store.dart';
 
@@ -610,8 +611,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _orderSequence = jsonInt(data['orderSequence']);
     _chatSequence = jsonInt(data['chatSequence']);
 
+    // Ratings come from reviews, which everyone can read. Deal counts stay as
+    // stored: orders are private, so a device cannot recount other people's.
     _recalculateRatings();
-    _recalculateSuccessfulDeals();
     final sessionUserId = data['currentUserId'];
     _sessionUserMissing = false;
     _sessionUserSuspended = false;
