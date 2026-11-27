@@ -208,6 +208,20 @@ describe('private records', () => {
   });
 });
 
+describe('summary reader', () => {
+  it('reads private records but writes nothing', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'summaryReaders', 'uid-summary'), {});
+    });
+    const db = env.authenticatedContext('uid-summary').firestore();
+    await assertSucceeds(getDocs(collection(db, 'reports')));
+    await assertSucceeds(getDocs(collection(db, 'orders')));
+    await assertFails(updateDoc(doc(db, 'reports', 'r1'), { status: 'dismissed' }));
+    await assertFails(setDoc(doc(db, 'summaryReaders', 'uid-anon'), {}));
+    await assertFails(getDocs(collection(guest(), 'reports')));
+  });
+});
+
 describe('admins', () => {
   it('cannot be added by clients', async () => {
     await assertFails(setDoc(doc(member(STRANGER), 'admins', STRANGER.phone), {}));
