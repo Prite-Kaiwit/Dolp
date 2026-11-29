@@ -242,6 +242,33 @@ void main() {
     );
   });
 
+  test('loaded private records missing readers get them on the next save',
+      () async {
+    final db = FakeFirebaseFirestore();
+    final store = FirestorePersistenceStore(
+      firestore: db,
+      local: InMemoryPersistenceStore(),
+    );
+    await db.collection('users').doc('u1').set({
+      'id': 'u1',
+      'authUid': 'uid-1',
+    });
+    await db.collection('notifications').doc('n1').set({
+      'id': 'n1',
+      'userId': 'u1',
+    });
+    await store.load();
+    await store.saveLoadedState(
+      '{"schemaVersion":1,"users":[{"id":"u1","authUid":"uid-1"}],'
+      '"notifications":[{"id":"n1","userId":"u1"}]}',
+    );
+    expect(
+      (await db.collection('notifications').doc('n1').get())
+          .data()?[FirestorePersistenceStore.readersField],
+      ['uid-1'],
+    );
+  });
+
   test('records deleted locally are deleted remotely', () async {
     final db = FakeFirebaseFirestore();
     final store = FirestorePersistenceStore(

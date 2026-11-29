@@ -1,6 +1,6 @@
 {
-    "name": "dolp",
-    "short_name": "dolp",
+    "name": "Dolp",
+    "short_name": "Dolp",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",

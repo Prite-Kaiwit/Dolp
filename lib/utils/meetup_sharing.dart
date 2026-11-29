@@ -15,7 +15,7 @@ String meetupPlanText({
   final date = '${time.day}/${time.month}/${time.year}';
   final hour = time.hour.toString().padLeft(2, '0');
   final minute = time.minute.toString().padLeft(2, '0');
-  return 'แผนนัดรับ dolp\n'
+  return 'แผนนัดรับ Dolp\n'
       'สินค้า: $productTitle\n'
       'นัดกับ: $partnerName\n'
       'สถานที่: $placeLabel\n'

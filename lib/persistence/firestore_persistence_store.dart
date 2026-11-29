@@ -328,7 +328,7 @@ class FirestorePersistenceStore implements PersistenceStore {
       }
     }
 
-    if (writes.isNotEmpty) {
+    if (writes.isNotEmpty || baseline) {
       debugPrint(
         'Firestore ${baseline ? 'saving loaded state' : 'saving'}: '
         '${writes.length} documents (${writes.take(5).map((w) => w.path).join(', ')}'

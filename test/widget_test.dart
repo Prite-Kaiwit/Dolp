@@ -9,7 +9,7 @@ void main() {
 
     expect(find.bySemanticsLabel(appName), findsWidgets);
     expect(find.text('เข้าชมแบบ Guest >'), findsOneWidget);
-    expect(find.text('ยินดีต้อนรับสู่ dolp'), findsOneWidget);
+    expect(find.text('ยินดีต้อนรับสู่ Dolp'), findsOneWidget);
     expect(find.text('เริ่มต้นใช้งาน / สมัครสมาชิก'), findsOneWidget);
     expect(find.text('เข้าสู่ระบบ (Login)'), findsOneWidget);
   });
