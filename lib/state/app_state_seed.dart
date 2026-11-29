@@ -546,7 +546,8 @@ extension _AppStateSeed on AppState {
       _seedProduct(
         id: 'prod_shop_04',
         title: 'ชุดสมุดโน้ตและปากกา 10 ชิ้น',
-        description: 'สมุดโน้ตปกแข็งพร้อมปากกาลูกลื่น เหมาะสำหรับนักเรียนนักศึกษา',
+        description:
+            'สมุดโน้ตปกแข็งพร้อมปากกาลูกลื่น เหมาะสำหรับนักเรียนนักศึกษา',
         price: 120,
         type: ListingType.sell,
         category: 'อุปกรณ์และเครื่องเขียน',

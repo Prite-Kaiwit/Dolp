@@ -7,7 +7,7 @@ void main() {
     // Build our app and trigger a frame.
     await tester.pumpWidget(const DolpApp());
 
-    expect(find.text(appName), findsWidgets);
+    expect(find.bySemanticsLabel(appName), findsWidgets);
     expect(find.text('เข้าชมแบบ Guest >'), findsOneWidget);
     expect(find.text('ยินดีต้อนรับสู่ dolp'), findsOneWidget);
     expect(find.text('เริ่มต้นใช้งาน / สมัครสมาชิก'), findsOneWidget);

@@ -163,7 +163,9 @@ void main() {
     expect(readers('orders', 'o2'), ['uid-s'], reason: 'no auth ID yet');
     expect(readers('meetupAgreements', 'm1'), ['uid-b', 'uid-s']);
     expect(readers('notifications', 'n1'), ['uid-b']);
-    expect(readers('reports', 'r1'), ['uid-b'], reason: 'not the reported user');
+    expect(readers('reports', 'r1'), [
+      'uid-b',
+    ], reason: 'not the reported user');
     expect(readers('privateProductLocations', 'p1'), ['uid-b', 'uid-s']);
     expect(readers('blockedUserPairs', 'buyer|seller'), ['uid-b', 'uid-s']);
     expect(readers('areaAlertSubscriptions', 'seller'), ['uid-s']);
@@ -192,8 +194,10 @@ void main() {
       'rating': 3.0,
     });
     await store.load();
-    await store.save('{"schemaVersion":1,"users":[{"id":"u1","name":"A",'
-        '"rating":4.0}]}');
+    await store.save(
+      '{"schemaVersion":1,"users":[{"id":"u1","name":"A",'
+      '"rating":4.0}]}',
+    );
     expect((await db.collection('users').doc('u1').get()).data()?['rating'], 3);
   });
 

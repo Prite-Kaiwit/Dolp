@@ -11,6 +11,7 @@ import '../../models/product.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/brand_logo.dart';
 import '../../widgets/custom_search_bar.dart';
 import '../../widgets/info_banner.dart';
 import '../../widgets/nearby_products_map.dart';
@@ -53,14 +54,7 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
             automaticallyImplyLeading: false,
             title: Row(
               children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    color: AppColors.aquaPale,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Text('🛍️', style: TextStyle(fontSize: 18)),
-                ),
+                const BrandLogo(size: 40),
                 const SizedBox(width: 8),
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

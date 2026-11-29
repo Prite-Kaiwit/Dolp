@@ -139,7 +139,8 @@ extension AppStateOrders on AppState {
       userId: sellerId,
       type: AppNotificationType.orderStatusChanged,
       title: 'มีคำสั่งซื้อใหม่',
-      body: '${currentUser.displayName} ตกลงซื้อสินค้า ${order.items.length} รายการ',
+      body:
+          '${currentUser.displayName} ตกลงซื้อสินค้า ${order.items.length} รายการ',
       refType: 'order',
       refId: order.id,
     );

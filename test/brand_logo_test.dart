@@ -4,12 +4,16 @@ import 'package:moor_market/constants/app_info.dart';
 import 'package:moor_market/widgets/brand_logo.dart';
 
 void main() {
-  testWidgets('BrandLogo shows the app name fallback', (tester) async {
+  testWidgets('BrandLogo shows the dolphin logo, labelled with the app name', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       const MaterialApp(home: Scaffold(body: BrandLogo())),
     );
 
-    expect(find.text(appName), findsOneWidget);
+    final image = tester.widget<Image>(find.byType(Image));
+    expect((image.image as AssetImage).assetName, BrandLogo.assetPath);
+    expect(find.bySemanticsLabel(appName), findsOneWidget);
   });
 
   testWidgets('BrandLogo can render a supplied image logo', (tester) async {

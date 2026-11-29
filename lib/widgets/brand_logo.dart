@@ -9,27 +9,41 @@ class BrandLogo extends StatelessWidget {
 
   const BrandLogo({super.key, this.size = 64, this.logoImage});
 
+  static const assetPath = 'assets/brand/dolp_logo.png';
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: AppColors.oceanBlue,
+    return Semantics(
+      label: appName,
+      image: true,
+      child: ClipRRect(
         borderRadius: BorderRadius.circular(size * 0.22),
+        child: Container(
+          width: size,
+          height: size,
+          color: AppColors.oceanBlue,
+          alignment: Alignment.center,
+          child:
+              logoImage ??
+              Image.asset(
+                assetPath,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                // Text fallback if the asset cannot be loaded.
+                errorBuilder: (_, _, _) => Text(
+                  appName,
+                  style: TextStyle(
+                    color: AppColors.white,
+                    fontSize: size * 0.31,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ),
+        ),
       ),
-      alignment: Alignment.center,
-      child:
-          logoImage ??
-          Text(
-            appName,
-            style: TextStyle(
-              color: AppColors.white,
-              fontSize: size * 0.31,
-              fontWeight: FontWeight.w900,
-              letterSpacing: -0.5,
-            ),
-          ),
     );
   }
 }

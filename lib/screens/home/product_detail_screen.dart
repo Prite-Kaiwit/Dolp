@@ -359,7 +359,7 @@ class ProductDetailScreen extends StatelessWidget {
                                         ),
                                         const SizedBox(width: 2),
                                         Text(
-                                          '${product.sellerRating} (${product.sellerReviewCount} รีวิว)',
+                                          '${product.sellerRating.toStringAsFixed(1)} (${product.sellerReviewCount} รีวิว)',
                                           style: const TextStyle(
                                             fontSize: 11,
                                             fontWeight: FontWeight.bold,

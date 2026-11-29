@@ -72,7 +72,9 @@ class ProfileScreen extends StatelessWidget {
                             foregroundImage: NetworkImage(user.avatarUrl),
                             onForegroundImageError: (_, _) {},
                             child: Text(
-                              user.displayName.isNotEmpty ? user.displayName[0] : 'U',
+                              user.displayName.isNotEmpty
+                                  ? user.displayName[0]
+                                  : 'U',
                               style: const TextStyle(
                                 fontSize: 32,
                                 fontWeight: FontWeight.bold,
@@ -153,7 +155,7 @@ class ProfileScreen extends StatelessWidget {
                   Row(
                     children: [
                       _buildStatBox(
-                        '${user.rating} ★',
+                        '${user.rating.toStringAsFixed(1)} ★',
                         'คะแนนความน่าเชื่อถือ',
                         AppColors.warning,
                       ),

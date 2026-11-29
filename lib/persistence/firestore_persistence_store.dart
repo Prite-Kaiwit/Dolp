@@ -196,6 +196,7 @@ class FirestorePersistenceStore implements PersistenceStore {
 
   @override
   Future<String?> load() async {
+    debugPrint('Firestore load as ${_authUid() ?? 'signed out'}');
     final localRaw = await _localStore.load();
     final localData = localRaw == null
         ? <String, dynamic>{}
@@ -327,6 +328,13 @@ class FirestorePersistenceStore implements PersistenceStore {
       }
     }
 
+    if (writes.isNotEmpty) {
+      debugPrint(
+        'Firestore ${baseline ? 'saving loaded state' : 'saving'}: '
+        '${writes.length} documents (${writes.take(5).map((w) => w.path).join(', ')}'
+        '${writes.length > 5 ? ', …' : ''})',
+      );
+    }
     for (var start = 0; start < writes.length; start += _maxBatchWrites) {
       final chunk = writes.skip(start).take(_maxBatchWrites).toList();
       final batch = _db.batch();
@@ -358,7 +366,8 @@ class FirestorePersistenceStore implements PersistenceStore {
       final known = _synced[entry.key] ??= {};
       final seen = _seen[entry.key] ??= {};
       for (final doc in entry.value.entries) {
-        final refused = _refused.containsKey('${entry.key}/${doc.key}') &&
+        final refused =
+            _refused.containsKey('${entry.key}/${doc.key}') &&
             _refused['${entry.key}/${doc.key}'] == doc.value;
         if (doc.value == null) {
           known.remove(doc.key);

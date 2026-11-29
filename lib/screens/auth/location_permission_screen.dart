@@ -16,15 +16,26 @@ class LocationPermissionScreen extends StatefulWidget {
 }
 
 class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
+  static const _alertRadiusOptionsKm = [1.0, 3.0, 5.0, 10.0];
+
   CommunityArea? _selectedArea;
   bool _isLoading = false;
   String? _locationError;
+  bool _areaAlertsEnabled = true;
+  double _alertRadiusKm = 5;
 
   void _saveArea(double latitude, double longitude, String label) {
-    AppState().updateCurrentUserArea(
+    final appState = AppState();
+    appState.updateCurrentUserArea(
       latitude: latitude,
       longitude: longitude,
       label: label,
+    );
+    // Centred on the area just saved.
+    appState.updateAreaAlertSubscription(
+      enabled: _areaAlertsEnabled,
+      radiusKm: _alertRadiusKm,
+      categories: const [],
     );
     Navigator.pushAndRemoveUntil(
       context,
@@ -99,6 +110,43 @@ class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
     }
   }
 
+  Widget _buildAreaAlertChoice() {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SwitchListTile(
+              key: const ValueKey('setup-area-alerts'),
+              value: _areaAlertsEnabled,
+              onChanged: (value) => setState(() => _areaAlertsEnabled = value),
+              title: const Text('แจ้งเตือนเมื่อมีประกาศใหม่ในพื้นที่'),
+              subtitle: const Text(
+                'เปลี่ยนได้ภายหลังที่ โปรไฟล์ > แจ้งเตือนในพื้นที่',
+              ),
+            ),
+            if (_areaAlertsEnabled)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final km in _alertRadiusOptionsKm)
+                      ChoiceChip(
+                        label: Text('${km.toStringAsFixed(0)} กม.'),
+                        selected: _alertRadiusKm == km,
+                        onSelected: (_) => setState(() => _alertRadiusKm = km),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -116,6 +164,8 @@ class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
               'ตำแหน่งที่ใช้ในโปรไฟล์เป็นข้อมูลส่วนตัว ผู้ซื้อจะเห็นตำแหน่งประกาศแบบประมาณเท่านั้น.',
               style: TextStyle(color: AppColors.graySecondary, height: 1.4),
             ),
+            const SizedBox(height: 12),
+            _buildAreaAlertChoice(),
             const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: _isLoading ? null : _useCurrentLocation,

@@ -47,4 +47,3 @@ void main() {
     expect(find.text('0800000002'), findsOneWidget);
   });
 }
-
