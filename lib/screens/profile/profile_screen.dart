@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../utils/avatar_image.dart';
 import '../../constants/app_info.dart';
 import '../../models/user.dart';
 import '../../theme/app_theme.dart';
@@ -13,6 +14,8 @@ import 'area_alert_settings_screen.dart';
 import 'blocked_users_screen.dart';
 import 'my_reports_screen.dart';
 import 'notifications_screen.dart';
+import 'settings_screen.dart';
+import '../../widgets/safety_tips_sheet.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -33,12 +36,15 @@ class ProfileScreen extends StatelessWidget {
             title: const Text('โปรไฟล์ของฉัน'),
             actions: [
               IconButton(
+                key: const ValueKey('profile-settings'),
+                tooltip: 'ตั้งค่า',
                 icon: const Icon(Icons.settings_outlined),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('เปิดการตั้งค่าแอป')),
-                  );
-                },
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const SettingsScreen(),
+                  ),
+                ),
               ),
             ],
           ),
@@ -69,7 +75,7 @@ class ProfileScreen extends StatelessWidget {
                           CircleAvatar(
                             radius: 42,
                             backgroundColor: AppColors.aquaPale,
-                            foregroundImage: NetworkImage(user.avatarUrl),
+                            foregroundImage: avatarImage(user.avatarUrl),
                             onForegroundImageError: (_, _) {},
                             child: Text(
                               user.displayName.isNotEmpty
@@ -308,15 +314,7 @@ class ProfileScreen extends StatelessWidget {
                   icon: Icons.shield_outlined,
                   title: 'แนวทางซื้อขายอย่างระมัดระวัง',
                   subtitle: 'ข้อแนะนำการพูดคุย นัดรับ และชำระเงิน',
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'ตรวจสอบสินค้าและนัดรับในสถานที่ที่เหมาะสม',
-                        ),
-                      ),
-                    );
-                  },
+                  onTap: () => showSafetyTipsSheet(context, force: true),
                 ),
                 if (kDebugMode)
                   _buildMenuItem(

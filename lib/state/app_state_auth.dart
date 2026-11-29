@@ -117,6 +117,40 @@ extension AppStateAuth on AppState {
     return null;
   }
 
+  static const int maxProfileNameLength = 50;
+
+  /// Largest avatar kept in the profile record (a data URI inside the users
+  /// document, which Firestore caps at 1 MB).
+  static const int maxAvatarDataUriLength = 300 * 1024;
+
+  /// Edits the signed-in member's display name and, optionally, the avatar.
+  /// Returns a Thai error message, or null on success.
+  String? updateCurrentUserProfile({required String name, String? avatarUrl}) {
+    if (!isLoggedIn) return 'กรุณาเข้าสู่ระบบก่อน';
+    final suspended = _expireSuspendedSession();
+    if (suspended != null) return suspended;
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return 'กรุณากรอกชื่อ';
+    if (trimmed.length > maxProfileNameLength) {
+      return 'ชื่อยาวเกิน $maxProfileNameLength ตัวอักษร';
+    }
+    if (avatarUrl != null && avatarUrl.length > maxAvatarDataUriLength) {
+      return 'รูปโปรไฟล์ใหญ่เกินไป กรุณาเลือกรูปอื่น';
+    }
+    currentUser = currentUser.copyWith(name: trimmed, avatarUrl: avatarUrl);
+    final userIndex = users.indexWhere((user) => user.id == currentUser.id);
+    if (userIndex != -1) users[userIndex] = currentUser;
+    // Listings keep a copy of the seller's name for cards and search.
+    products = [
+      for (final product in products)
+        product.sellerId == currentUser.id
+            ? product.copyWith(sellerName: trimmed)
+            : product,
+    ];
+    notifyListeners();
+    return null;
+  }
+
   void updateCurrentUserArea({
     required double latitude,
     required double longitude,

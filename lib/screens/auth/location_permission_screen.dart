@@ -8,7 +8,12 @@ import '../../theme/app_theme.dart';
 import '../main_navigation_screen.dart';
 
 class LocationPermissionScreen extends StatefulWidget {
-  const LocationPermissionScreen({super.key});
+  /// With [editing], the member is changing their area from settings: the
+  /// screen pops back instead of opening the app, and leaves area alerts as
+  /// they are.
+  final bool editing;
+
+  const LocationPermissionScreen({super.key, this.editing = false});
 
   @override
   State<LocationPermissionScreen> createState() =>
@@ -31,6 +36,11 @@ class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
       longitude: longitude,
       label: label,
     );
+    if (widget.editing) {
+      // updateCurrentUserArea already moved an existing alert to the new area.
+      Navigator.pop(context, true);
+      return;
+    }
     // Centred on the area just saved.
     appState.updateAreaAlertSubscription(
       enabled: _areaAlertsEnabled,
@@ -150,7 +160,11 @@ class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('ตั้งค่าพื้นที่ของคุณ')),
+      appBar: AppBar(
+        title: Text(
+          widget.editing ? 'เปลี่ยนพื้นที่ของคุณ' : 'ตั้งค่าพื้นที่ของคุณ',
+        ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
@@ -164,8 +178,10 @@ class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
               'ตำแหน่งที่ใช้ในโปรไฟล์เป็นข้อมูลส่วนตัว ผู้ซื้อจะเห็นตำแหน่งประกาศแบบประมาณเท่านั้น.',
               style: TextStyle(color: AppColors.graySecondary, height: 1.4),
             ),
-            const SizedBox(height: 12),
-            _buildAreaAlertChoice(),
+            if (!widget.editing) ...[
+              const SizedBox(height: 12),
+              _buildAreaAlertChoice(),
+            ],
             const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: _isLoading ? null : _useCurrentLocation,

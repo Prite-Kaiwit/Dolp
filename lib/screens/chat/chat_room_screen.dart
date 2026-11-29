@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/avatar_image.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -135,7 +136,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               children: [
                 CircleAvatar(
                   radius: 18,
-                  foregroundImage: NetworkImage(peerAvatar),
+                  foregroundImage: avatarImage(peerAvatar),
                   onForegroundImageError: (_, _) {},
                   child: Text(peerName.isNotEmpty ? peerName[0] : 'U'),
                 ),
@@ -555,7 +556,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           if (!isMe) ...[
             CircleAvatar(
               radius: 14,
-              foregroundImage: NetworkImage(peerAvatar),
+              foregroundImage: avatarImage(peerAvatar),
               onForegroundImageError: (_, _) {},
               child: Text(
                 peerName.isNotEmpty ? peerName[0] : 'U',

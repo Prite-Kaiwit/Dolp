@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/avatar_image.dart';
 import '../../theme/app_theme.dart';
 import '../../state/app_state.dart';
 import 'chat_room_screen.dart';
@@ -82,7 +83,7 @@ class ChatListScreen extends StatelessWidget {
                   children: [
                     CircleAvatar(
                       radius: 26,
-                      foregroundImage: NetworkImage(
+                      foregroundImage: avatarImage(
                         peer?.avatarUrl ?? conv.peerAvatar,
                       ),
                       onForegroundImageError: (_, _) {},
