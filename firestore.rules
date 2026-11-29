@@ -173,8 +173,10 @@ service cloud.firestore {
       allow delete: if privateDelete();
     }
 
+    // Readable by every member: whoever posts a listing notifies the people
+    // whose alert area covers it. Holds the same home point as the profile.
     match /areaAlertSubscriptions/{id} {
-      allow read: if privateRead();
+      allow read: if signedIn();
       allow create: if privateCreate();
       allow update: if privateUpdate();
       allow delete: if privateDelete();

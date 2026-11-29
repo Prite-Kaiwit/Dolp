@@ -208,6 +208,24 @@ describe('private records', () => {
   });
 });
 
+describe('area alerts', () => {
+  it('everyone signed in reads them; only the owner changes them', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'areaAlertSubscriptions', BUYER.id), {
+        key: BUYER.id, value: { enabled: true, radiusKm: 5 }, _readers: [BUYER.uid],
+      });
+    });
+    await assertSucceeds(getDocs(collection(member(SELLER), 'areaAlertSubscriptions')));
+    await assertSucceeds(getDocs(collection(guest(), 'areaAlertSubscriptions')));
+    await assertFails(
+      updateDoc(doc(member(SELLER), 'areaAlertSubscriptions', BUYER.id), { value: { enabled: false } }),
+    );
+    await assertSucceeds(
+      updateDoc(doc(member(BUYER), 'areaAlertSubscriptions', BUYER.id), { value: { enabled: false } }),
+    );
+  });
+});
+
 describe('summary reader', () => {
   it('reads private records but writes nothing', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
