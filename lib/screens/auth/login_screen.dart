@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import '../../constants/app_info.dart';
 import '../../theme/app_theme.dart';
 import '../../state/app_state.dart';
 import '../../widgets/brand_logo.dart';
 import '../main_navigation_screen.dart';
-import 'location_permission_screen.dart';
 import 'phone_otp_screen.dart';
 import 'sign_up_screen.dart';
 
@@ -56,28 +54,6 @@ class _LoginScreenState extends State<LoginScreen> {
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-      (route) => false,
-    );
-  }
-
-  /// Debug builds only: signs in to a seed account without an SMS code.
-  void _debugLogin(String phone) {
-    if (AppState().signInVerifiedPhone(phone) != PhoneSignInResult.signedIn) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(AppState().lastLoginError ?? 'เข้าสู่ระบบไม่สำเร็จ'),
-        ),
-      );
-      return;
-    }
-    final user = AppState().currentUser;
-    final nextScreen =
-        user.homeLat == null || user.homeLng == null || user.homeLabel.isEmpty
-        ? const LocationPermissionScreen()
-        : const MainNavigationScreen();
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => nextScreen),
       (route) => false,
     );
   }
@@ -180,10 +156,6 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
               ),
-              if (kDebugMode) ...[
-                const SizedBox(height: 16),
-                _DebugAccounts(onLogin: _debugLogin),
-              ],
             ],
           ),
         ),
@@ -392,120 +364,82 @@ class _SocialButton extends StatelessWidget {
   }
 }
 
-/// A plain "G" in Google blue; the app ships no brand image assets.
 class _GoogleMark extends StatelessWidget {
   const _GoogleMark();
 
-  @override
-  Widget build(BuildContext context) {
-    return const Text(
-      'G',
-      style: TextStyle(
-        fontSize: 24,
-        fontWeight: FontWeight.bold,
-        color: Color(0xFF4285F4),
-        height: 1,
-      ),
-    );
-  }
-}
-
-class _LineMark extends StatelessWidget {
-  const _LineMark();
+  static const assetPath = 'assets/brand/google_logo.png';
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 28,
-      height: 28,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: const Color(0xFF06C755),
-        borderRadius: BorderRadius.circular(7),
-      ),
-      child: const Text(
-        'LINE',
+    return Image.asset(
+      assetPath,
+      width: 26,
+      height: 26,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => const Text(
+        'G',
         style: TextStyle(
-          color: Colors.white,
-          fontSize: 8,
-          fontWeight: FontWeight.w900,
-          height: 1,
+          fontSize: 24,
+          fontWeight: FontWeight.bold,
+          color: Color(0xFF4285F4),
         ),
       ),
     );
   }
 }
 
-class _DebugAccounts extends StatelessWidget {
-  final ValueChanged<String> onLogin;
+/// LINE's mark: a white speech bubble reading "LINE" on a green tile.
+class _LineMark extends StatelessWidget {
+  const _LineMark();
 
-  const _DebugAccounts({required this.onLogin});
+  static const _green = Color(0xFF06C755);
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      width: 28,
+      height: 28,
       decoration: BoxDecoration(
-        color: AppColors.grayBg,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.grayLine),
+        color: _green,
+        borderRadius: BorderRadius.circular(7),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(
-                Icons.touch_app_rounded,
-                size: 16,
-                color: AppColors.oceanBlue,
-              ),
-              SizedBox(width: 6),
-              Text(
-                'บัญชีตัวอย่างสำหรับทดสอบ (Debug only):',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.deepNavy,
-                ),
-              ),
-            ],
+      child: CustomPaint(
+        painter: _LineBubblePainter(),
+        child: const Align(
+          alignment: Alignment(0, -0.12),
+          child: Text(
+            'LINE',
+            style: TextStyle(
+              color: _green,
+              fontSize: 6.5,
+              fontWeight: FontWeight.w900,
+              height: 1,
+              letterSpacing: 0.1,
+            ),
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => onLogin('0800000001'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    side: const BorderSide(color: AppColors.oceanBlue),
-                  ),
-                  child: const Text(
-                    'สมาชิกตัวอย่าง',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () => onLogin('0800000009'),
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    side: const BorderSide(color: AppColors.successDark),
-                    foregroundColor: AppColors.successDark,
-                  ),
-                  child: const Text(
-                    'แอดมิน / Admin',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _LineBubblePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()..color = Colors.white;
+    final bubble = Rect.fromLTWH(w * 0.12, h * 0.17, w * 0.76, h * 0.56);
+    canvas.drawOval(bubble, paint);
+    // Tail under the bubble, slightly right of centre.
+    final tail = Path()
+      ..moveTo(w * 0.50, h * 0.66)
+      ..quadraticBezierTo(w * 0.56, h * 0.80, w * 0.46, h * 0.88)
+      ..quadraticBezierTo(w * 0.66, h * 0.80, w * 0.68, h * 0.66)
+      ..close();
+    canvas.drawPath(tail, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -8,7 +8,8 @@ void main() {
     await tester.pumpWidget(const DolpApp());
 
     expect(find.bySemanticsLabel(appName), findsWidgets);
-    expect(find.text('เข้าชมแบบ Guest >'), findsOneWidget);
+    // Guest browsing starts from the login screen, not the opening screen.
+    expect(find.textContaining('Guest'), findsNothing);
     expect(find.text('ยินดีต้อนรับสู่ Dolp'), findsOneWidget);
     expect(find.text('เริ่มต้นใช้งาน / สมัครสมาชิก'), findsOneWidget);
     expect(find.text('เข้าสู่ระบบ (Login)'), findsOneWidget);

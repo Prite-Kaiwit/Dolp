@@ -127,34 +127,7 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                      ] else
-                        const Spacer(),
-                      Flexible(
-                        child: TextButton(
-                          onPressed: () {
-                            AppState().loginAsGuest();
-                            Navigator.pushReplacement(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const MainNavigationScreen(),
-                              ),
-                            );
-                          },
-                          child: const FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              'เข้าชมแบบ Guest >',
-                              maxLines: 1,
-                              style: TextStyle(
-                                color: AppColors.oceanBlue,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
+                      ],
                     ],
                   );
                 },

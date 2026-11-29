@@ -72,6 +72,7 @@ flutter:
 
   assets:
     - assets/brand/dolp_logo.png
+    - assets/brand/google_logo.png
 
   # To add assets to your application, add an assets section, like this:
   # assets:
