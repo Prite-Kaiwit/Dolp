@@ -25,6 +25,16 @@ Choose **guest mode** in the app. A guest can browse prototype listings but
 cannot send chat messages, propose meetups, share an address, create an order,
 or submit a report.
 
+## Firebase setup the test numbers need
+
+- Authentication > Sign-in method: **Phone** enabled, with +66 80 000 0001,
+  +66 80 000 0002 and +66 80 000 0009 under "Phone numbers for testing",
+  code 123456. These must match `firebaseTestPhones` in
+  `lib/auth/phone_auth_service.dart`, which skips the device check for them.
+- Authentication > Settings > SMS region policy: **Allow** with Thailand
+  (needs the Identity Platform upgrade). Without it every request, test
+  numbers included, fails with `operation-not-allowed`.
+
 ## Test cautions
 
 - Test numbers are intentionally predictable; remove them before real use.
