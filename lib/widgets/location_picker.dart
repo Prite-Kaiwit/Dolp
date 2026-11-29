@@ -168,6 +168,11 @@ class _LocationPickerState extends State<LocationPicker> {
                     initialCenter: LatLng(center.lat, center.lng),
                     initialZoom: 14,
                     backgroundColor: AppColors.grayBg,
+                    // flutter_map takes keyboard focus by default, closing the
+                    // on-screen keyboard of any text field on the same screen.
+                    interactionOptions: const InteractionOptions(
+                      keyboardOptions: KeyboardOptions.disabled(),
+                    ),
                     onTap: (_, point) => _selectLocation(
                       GeoLocation(point.latitude, point.longitude),
                     ),

@@ -47,6 +47,11 @@ class _NearbyProductsMapState extends State<NearbyProductsMap> {
               initialCenter: center,
               initialZoom: _zoomForRadius(widget.radiusKm),
               backgroundColor: AppColors.grayBg,
+              // flutter_map takes keyboard focus by default, closing the
+              // on-screen keyboard of any text field on the same screen.
+              interactionOptions: const InteractionOptions(
+                keyboardOptions: KeyboardOptions.disabled(),
+              ),
             ),
             children: [
               OsmTileLayer(onError: _handleTileError),
@@ -193,6 +198,9 @@ class _PublicLocationPreviewState extends State<PublicLocationPreview> {
               backgroundColor: AppColors.grayBg,
               interactionOptions: const InteractionOptions(
                 flags: InteractiveFlag.none,
+                // flutter_map takes keyboard focus by default, closing the
+                // on-screen keyboard of any text field on the same screen.
+                keyboardOptions: KeyboardOptions.disabled(),
               ),
             ),
             children: [

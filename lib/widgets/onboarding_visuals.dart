@@ -273,6 +273,9 @@ class _StaticMap extends StatelessWidget {
                   backgroundColor: Colors.transparent,
                   interactionOptions: const InteractionOptions(
                     flags: InteractiveFlag.none,
+                    // flutter_map takes keyboard focus by default, closing the
+                    // on-screen keyboard of any text field on the same screen.
+                    keyboardOptions: KeyboardOptions.disabled(),
                   ),
                 ),
                 children: [
