@@ -11,6 +11,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -18,6 +19,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 let env;
@@ -49,13 +51,21 @@ beforeEach(async () => {
       await setDoc(doc(db, 'users', who.id), {
         id: who.id,
         name: who.id,
-        phone: local(who.phone),
         authUid: who === BUYER ? '' : who.uid, // buyer has not claimed yet
+        // The buyer's profile is from an older build: its phone and home
+        // are still on it. The others keep theirs in /phoneAccounts.
+        ...(who === BUYER ? { phone: local(who.phone), homeLat: 12.6, homeLng: 102.1 } : {}),
         role: who === ADMIN ? 'admin' : 'member',
         isSuspended: false,
         successfulDeals: 3,
         rating: 4.9, // stale derived field from an older app version
       });
+      if (who !== BUYER) {
+        await setDoc(doc(db, 'phoneAccounts', who.phone), {
+          userId: who.id, phoneE164: who.phone, phone: local(who.phone),
+          homeLat: 12.61, homeLng: 102.1, homeLabel: 'Chanthaburi',
+        });
+      }
     }
     await setDoc(doc(db, 'admins', ADMIN.phone), { note: 'test' });
     await setDoc(doc(db, 'products', 'p1'), {
@@ -101,21 +111,40 @@ describe('guests (anonymous)', () => {
 });
 
 describe('users', () => {
-  it('registration must match the verified phone and stay a member', async () => {
+  it('registration stays a member and keeps the phone off the profile', async () => {
     const db = member(STRANGER);
-    const user = {
-      id: STRANGER.id, phone: local(STRANGER.phone), authUid: STRANGER.uid,
-      role: 'member', isSuspended: false,
+    const user = { id: STRANGER.id, authUid: STRANGER.uid, role: 'member', isSuspended: false };
+    const account = {
+      userId: STRANGER.id, phoneE164: STRANGER.phone, phone: local(STRANGER.phone),
+      homeLat: null, homeLng: null, homeLabel: '',
     };
     await assertFails(setDoc(doc(db, 'users', STRANGER.id), { ...user, role: 'admin' }));
-    await assertFails(setDoc(doc(db, 'users', STRANGER.id), { ...user, phone: '0899999999' }));
-    await assertSucceeds(setDoc(doc(db, 'users', STRANGER.id), user));
+    await assertFails(setDoc(doc(db, 'users', STRANGER.id), { ...user, phone: local(STRANGER.phone) }));
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', STRANGER.id), user);
+    batch.set(doc(db, 'phoneAccounts', STRANGER.phone), account);
+    await assertSucceeds(batch.commit());
   });
 
-  it('a phone claims its older account but cannot make itself admin', async () => {
+  it('a phone claims its older account, moving the phone off it', async () => {
     const db = member(BUYER);
-    await assertFails(updateDoc(doc(db, 'users', BUYER.id), { authUid: BUYER.uid, role: 'admin' }));
-    await assertSucceeds(updateDoc(doc(db, 'users', BUYER.id), { authUid: BUYER.uid, name: 'New' }));
+    await assertFails(updateDoc(doc(db, 'users', BUYER.id), {
+      authUid: BUYER.uid, role: 'admin', phone: deleteField(), homeLat: deleteField(), homeLng: deleteField(),
+    }));
+    await assertFails(updateDoc(doc(db, 'users', BUYER.id), { authUid: BUYER.uid, name: 'Kept phone' }));
+    // Dropping the phone without writing it to the phone's account loses it.
+    await assertFails(updateDoc(doc(db, 'users', BUYER.id), {
+      authUid: BUYER.uid, phone: deleteField(), homeLat: deleteField(), homeLng: deleteField(),
+    }));
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'users', BUYER.id), {
+      authUid: BUYER.uid, name: 'New', phone: deleteField(), homeLat: deleteField(), homeLng: deleteField(),
+    });
+    batch.set(doc(db, 'phoneAccounts', BUYER.phone), {
+      userId: BUYER.id, phoneE164: BUYER.phone, phone: local(BUYER.phone),
+      homeLat: 12.6, homeLng: 102.1, homeLabel: '',
+    });
+    await assertSucceeds(batch.commit());
     await assertFails(updateDoc(doc(member(STRANGER), 'users', SELLER.id), { authUid: STRANGER.uid }));
   });
 
@@ -137,6 +166,32 @@ describe('users', () => {
   it('only admins suspend', async () => {
     await assertFails(updateDoc(doc(member(BUYER), 'users', SELLER.id), { isSuspended: true }));
     await assertSucceeds(updateDoc(doc(member(ADMIN), 'users', SELLER.id), { isSuspended: true }));
+  });
+});
+
+describe('phone accounts', () => {
+  it('only the phone itself and admins read a phone number and home', async () => {
+    await assertSucceeds(getDoc(doc(member(SELLER), 'phoneAccounts', SELLER.phone)));
+    await assertFails(getDoc(doc(member(STRANGER), 'phoneAccounts', SELLER.phone)));
+    await assertFails(getDoc(doc(guest(), 'phoneAccounts', SELLER.phone)));
+    await assertFails(getDocs(collection(member(STRANGER), 'phoneAccounts')));
+    await assertSucceeds(getDocs(
+      query(collection(member(SELLER), 'phoneAccounts'), where('phoneE164', '==', SELLER.phone)),
+    ));
+    await assertSucceeds(getDocs(collection(member(ADMIN), 'phoneAccounts')));
+  });
+
+  it('a phone cannot describe another phone or point at another account', async () => {
+    const db = member(STRANGER);
+    await assertFails(setDoc(doc(db, 'phoneAccounts', SELLER.phone), {
+      userId: STRANGER.id, phoneE164: SELLER.phone, phone: local(SELLER.phone),
+    }));
+    await assertFails(setDoc(doc(db, 'phoneAccounts', STRANGER.phone), {
+      userId: SELLER.id, phoneE164: STRANGER.phone, phone: local(STRANGER.phone),
+    }));
+    await assertFails(updateDoc(doc(member(SELLER), 'phoneAccounts', SELLER.phone), { userId: BUYER.id }));
+    await assertSucceeds(updateDoc(doc(member(SELLER), 'phoneAccounts', SELLER.phone), { homeLabel: 'Tha Mai' }));
+    await assertFails(deleteDoc(doc(member(SELLER), 'phoneAccounts', SELLER.phone)));
   });
 });
 
@@ -209,14 +264,17 @@ describe('private records', () => {
 });
 
 describe('area alerts', () => {
-  it('everyone signed in reads them; only the owner changes them', async () => {
+  it('every member reads them; guests do not; only the owner changes them', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'areaAlertSubscriptions', BUYER.id), {
         key: BUYER.id, value: { enabled: true, radiusKm: 5 }, _readers: [BUYER.uid],
       });
     });
     await assertSucceeds(getDocs(collection(member(SELLER), 'areaAlertSubscriptions')));
-    await assertSucceeds(getDocs(collection(guest(), 'areaAlertSubscriptions')));
+    await assertFails(getDocs(collection(guest(), 'areaAlertSubscriptions')));
+    await assertSucceeds(
+      getDocs(query(collection(guest(), 'areaAlertSubscriptions'), where('_readers', 'array-contains', 'uid-anon'))),
+    );
     await assertFails(
       updateDoc(doc(member(SELLER), 'areaAlertSubscriptions', BUYER.id), { value: { enabled: false } }),
     );

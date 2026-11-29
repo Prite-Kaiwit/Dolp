@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moor_market/models/area_alert_subscription.dart';
 import 'package:moor_market/models/geo_location.dart';
 import 'package:moor_market/models/product.dart';
 import 'package:moor_market/models/product_image_data.dart';
@@ -182,6 +183,171 @@ void main() {
     );
   });
 
+  test('phone and home stay out of public profiles', () {
+    final docs = FirestorePersistenceStore.documentsFromEnvelope({
+      'users': [
+        {
+          'id': 'user_02',
+          'name': 'สมศรี',
+          'authUid': 'uid-2',
+          'phone': '0812345678',
+          'homeLat': 12.6112,
+          'homeLng': 102.1031,
+          'homeLabel': 'อำเภอเมืองจันทบุรี',
+        },
+      ],
+    });
+
+    final profile = docs['users']!['user_02']!;
+    for (final field in FirestorePersistenceStore.privateUserFields) {
+      expect(profile.containsKey(field), isFalse, reason: field);
+    }
+    expect(profile['name'], 'สมศรี');
+    expect(docs['phoneAccounts']!['+66812345678'], {
+      'userId': 'user_02',
+      'phoneE164': '+66812345678',
+      'phone': '0812345678',
+      'homeLat': 12.6112,
+      'homeLng': 102.1031,
+      'homeLabel': 'อำเภอเมืองจันทบุรี',
+    });
+  });
+
+  test(
+    'a device gets its own phone and home back from its phone account',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final a = await device(db);
+      final seller = a.users.firstWhere((user) => user.homeLat != null);
+
+      final stored = (await db.collection('users').doc(seller.id).get())
+          .data()!;
+      expect(stored.containsKey('phone'), isFalse);
+      expect(stored.containsKey('homeLat'), isFalse);
+
+      final b = await device(db);
+      final restored = b.userById(seller.id)!;
+      expect(restored.phone, seller.phone);
+      expect(restored.homeLat, seller.homeLat);
+      expect(restored.homeLabel, seller.homeLabel);
+      a.dispose();
+      b.dispose();
+    },
+  );
+
+  test(
+    'the owner moves a legacy profile\'s phone into a phone account',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final seed = await device(db);
+      final owner = seed.users.firstWhere((user) => user.phone.isNotEmpty);
+      seed.dispose();
+      // An older build left the phone and home on the public profile.
+      await db
+          .collection('phoneAccounts')
+          .doc(FirestorePersistenceStore.e164(owner.phone))
+          .delete();
+      await db.collection('users').doc(owner.id).update({
+        'authUid': 'uid-owner',
+        'phone': owner.phone,
+        'homeLat': 12.5,
+        'homeLng': 102.5,
+        'homeLabel': 'บ้านเก่า',
+      });
+
+      final state = AppState.createForTesting(
+        store: FirestorePersistenceStore(
+          firestore: db,
+          local: InMemoryPersistenceStore(),
+          authUid: () => 'uid-owner',
+          authPhone: () => FirestorePersistenceStore.e164(owner.phone),
+        ),
+      );
+      await state.initialize();
+      await state.flush();
+
+      final profile = (await db.collection('users').doc(owner.id).get())
+          .data()!;
+      expect(profile.containsKey('phone'), isFalse);
+      expect(profile.containsKey('homeLat'), isFalse);
+      final account =
+          (await db
+                  .collection('phoneAccounts')
+                  .doc(FirestorePersistenceStore.e164(owner.phone))
+                  .get())
+              .data()!;
+      expect(account['userId'], owner.id);
+      expect(account['homeLabel'], 'บ้านเก่า');
+      state.dispose();
+    },
+  );
+
+  test(
+    'a guest who then signs in does not strip a phone it never read',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final seed = await device(db);
+      final owner = seed.users.firstWhere((user) => user.phone.isNotEmpty);
+      seed.dispose();
+      await db
+          .collection('phoneAccounts')
+          .doc(FirestorePersistenceStore.e164(owner.phone))
+          .delete();
+      await db.collection('users').doc(owner.id).update({
+        'authUid': 'uid-owner',
+        'phone': owner.phone,
+      });
+
+      // Loaded as a guest (no phone), then the same session signs in.
+      String? uid = 'uid-guest';
+      String? phone;
+      final state = AppState.createForTesting(
+        store: FirestorePersistenceStore(
+          firestore: db,
+          local: InMemoryPersistenceStore(),
+          authUid: () => uid,
+          authPhone: () => phone,
+        ),
+      );
+      await state.initialize();
+      uid = 'uid-owner';
+      phone = FirestorePersistenceStore.e164(owner.phone);
+      await state.flush();
+
+      final profile = (await db.collection('users').doc(owner.id).get())
+          .data()!;
+      expect(profile['phone'], owner.phone, reason: 'not moved: never read');
+      state.dispose();
+    },
+  );
+
+  test(
+    'when shared data cannot be read, sample data is not uploaded',
+    () async {
+      final db = FakeFirebaseFirestore();
+      final state = AppState.createForTesting(
+        store: _FailingLoadStore(
+          firestore: db,
+          local: InMemoryPersistenceStore(),
+        ),
+      );
+      await state.initialize();
+      await state.flush();
+
+      expect((await db.collection('users').get()).docs, isEmpty);
+      expect((await db.collection('products').get()).docs, isEmpty);
+      state.dispose();
+    },
+  );
+
+  test('area alert centres are stored only to about 1 km', () {
+    final json = AreaAlertSubscription(
+      userId: 'user_02',
+      center: GeoLocation(12.61234, 102.10387),
+    ).toJson();
+    expect(json['center'], {'lat': 12.61, 'lng': 102.1});
+  });
+
   test('a stored rating that differs is not rewritten', () async {
     final db = FakeFirebaseFirestore();
     final store = FirestorePersistenceStore(
@@ -282,4 +448,13 @@ void main() {
     final users = await db.collection('users').get();
     expect(users.docs.map((doc) => doc.id), ['u1']);
   });
+}
+
+/// A Firestore store whose first read is refused, as when the rules deny it.
+class _FailingLoadStore extends FirestorePersistenceStore {
+  _FailingLoadStore({required super.firestore, required super.local});
+
+  @override
+  Future<String?> load() async =>
+      throw Exception('permission-denied reading phoneAccounts');
 }

@@ -11,7 +11,14 @@ extension AppStateAuth on AppState {
   /// Signs in the account that owns [phone], after its OTP was verified by
   /// [phoneAuth]. [authUid] is the Firebase user ID for that phone.
   PhoneSignInResult signInVerifiedPhone(String phone, {String authUid = ''}) {
-    final userIndex = users.indexWhere((user) => user.phone == phone);
+    var userIndex = users.indexWhere((user) => user.phone == phone);
+    // A profile already bound to this phone's Firebase ID is this phone's
+    // account even if its private phone record is missing.
+    if (userIndex == -1 && authUid.isNotEmpty) {
+      userIndex = users.indexWhere(
+        (user) => user.authUid == authUid && user.phone.isEmpty,
+      );
+    }
     if (userIndex == -1) {
       lastLoginError = 'ยังไม่มีบัญชีสำหรับเบอร์นี้ กรุณาสมัครสมาชิก';
       return PhoneSignInResult.needsRegistration;
@@ -22,8 +29,10 @@ extension AppStateAuth on AppState {
     }
     var user = users[userIndex];
     if (!user.phoneVerified ||
+        user.phone != phone ||
         (authUid.isNotEmpty && user.authUid != authUid)) {
       user = user.copyWith(
+        phone: phone,
         phoneVerified: true,
         authUid: authUid.isEmpty ? null : authUid,
       );

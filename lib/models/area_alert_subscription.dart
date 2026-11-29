@@ -37,8 +37,16 @@ class AreaAlertSubscription {
     'enabled': enabled,
     'radiusKm': radiusKm,
     'categories': categories,
-    'center': center.toJson(),
+    // Other members read these to send new-listing alerts, so the centre is
+    // stored only to about 1 km (two decimals), never the exact home point.
+    'center': {
+      'lat': _approximate(center.lat),
+      'lng': _approximate(center.lng),
+    },
   };
+
+  static double _approximate(double degrees) =>
+      (degrees * 100).roundToDouble() / 100;
 
   factory AreaAlertSubscription.fromJson(Map<String, dynamic> json) =>
       AreaAlertSubscription(

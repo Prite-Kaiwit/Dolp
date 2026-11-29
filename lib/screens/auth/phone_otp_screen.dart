@@ -131,6 +131,10 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
     if (!mounted) return;
 
     final state = AppState();
+    // Phone numbers are private: only now, signed in as this phone, can the
+    // app read which account (if any) it belongs to.
+    await state.reloadFromStore();
+    if (!mounted) return;
     if (widget.isRegistration) {
       final registered = state.registerVerifiedPhone(
         name: widget.name!,

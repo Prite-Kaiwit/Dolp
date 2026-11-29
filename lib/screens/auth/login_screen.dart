@@ -21,12 +21,11 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _requestOtp() {
     final phone = _phoneController.text.trim();
-    String? error;
-    if (!RegExp(r'^0\d{9}$').hasMatch(phone)) {
-      error = 'กรุณากรอกเบอร์โทร 10 หลักขึ้นต้นด้วย 0';
-    } else if (!AppState().isPhoneRegistered(phone)) {
-      error = 'ยังไม่มีบัญชีสำหรับเบอร์นี้ กรุณาลงทะเบียนใหม่';
-    }
+    // Whether the phone has an account is only known after its OTP: phone
+    // numbers are private, so this device cannot look them up beforehand.
+    final error = RegExp(r'^0\d{9}$').hasMatch(phone)
+        ? null
+        : 'กรุณากรอกเบอร์โทร 10 หลักขึ้นต้นด้วย 0';
     setState(() => _phoneError = error);
     if (error != null) return;
     Navigator.push(
@@ -105,16 +104,16 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  for (final (index, provider) in _SocialProvider.all.indexed)
-                    ...[
-                      if (index > 0) const SizedBox(width: 10),
-                      Expanded(
-                        child: _SocialButton(
-                          provider: provider,
-                          onPressed: () => _socialComingSoon(provider.name),
-                        ),
+                  for (final (index, provider)
+                      in _SocialProvider.all.indexed) ...[
+                    if (index > 0) const SizedBox(width: 10),
+                    Expanded(
+                      child: _SocialButton(
+                        provider: provider,
+                        onPressed: () => _socialComingSoon(provider.name),
                       ),
-                    ],
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 24),

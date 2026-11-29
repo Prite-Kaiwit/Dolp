@@ -124,6 +124,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   StreamSubscription<void>? _remoteChangesSubscription;
   Future<void> _writeQueue = Future<void>.value();
   bool _initialized = false;
+
+  /// The shared (Firestore) data could not be read, so the app is showing
+  /// sample data; nothing is saved until a reload succeeds.
+  bool _sharedLoadFailed = false;
   String? lastPersistenceError;
   String? _persistenceWarning;
 
@@ -206,6 +210,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       _persistenceWarning =
           'โหลดข้อมูลในเครื่องไม่สำเร็จ จึงเริ่มข้อมูลตัวอย่าง';
       debugPrint('Persistence load failed: $error\n$stackTrace');
+      // Shared data must never be overwritten with sample data: save
+      // nothing until a later reload reads the real data.
+      if (_store is FirestorePersistenceStore) _sharedLoadFailed = true;
     }
 
     if (raw == null) {
@@ -276,7 +283,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// from the store, so records already stored are not written back.
   Future<void> flush({bool loadedState = false}) async {
     _saveTimer?.cancel();
-    if (!_initialized) return;
+    if (!_initialized || _sharedLoadFailed) return;
     final store = _store;
     _writeQueue = _writeQueue.then((_) async {
       try {
@@ -319,6 +326,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (decoded is! Map<String, dynamic>) return;
       await _restoreFromJson(_migrate(decoded));
       lastPersistenceError = null;
+      _sharedLoadFailed = false;
       await flush(loadedState: true);
       notifyListeners();
     } catch (error, stackTrace) {

@@ -42,9 +42,7 @@ void main() {
     expect(find.text('รหัสผ่าน'), findsNothing);
   });
 
-  testWidgets('login shows a bad phone number under the field', (
-    tester,
-  ) async {
+  testWidgets('login shows a bad phone number under the field', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
     await tester.enterText(find.byType(TextField), '12345');
     await tester.tap(find.text('ขอรหัส OTP'));

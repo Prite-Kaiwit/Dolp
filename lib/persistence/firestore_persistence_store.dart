@@ -16,18 +16,42 @@ import 'persistence_store.dart';
 /// Private records carry a `_readers` field listing the Firebase Auth user IDs
 /// allowed to see them; firestore.rules enforces it. When a full collection
 /// read is refused, only the documents readable by [authUid] are loaded.
+///
+/// A user's phone number and home location never go in their public `users`
+/// document. They live in `phoneAccounts/{+66…}`, which only that phone (and
+/// admins) may read; [authPhone] is the signed-in phone in that form.
 class FirestorePersistenceStore implements PersistenceStore {
   FirestorePersistenceStore({
     required FirebaseFirestore firestore,
     required PersistenceStore local,
     String? Function()? authUid,
+    String? Function()? authPhone,
   }) : _db = firestore,
        _localStore = local,
-       _authUid = authUid ?? (() => null);
+       _authUid = authUid ?? (() => null),
+       _authPhone = authPhone ?? (() => null);
 
   final FirebaseFirestore _db;
   final PersistenceStore _localStore;
   final String? Function() _authUid;
+  final String? Function() _authPhone;
+
+  /// One document per registered phone, keyed by the phone in E.164 form.
+  static const phoneAccountsCollection = 'phoneAccounts';
+
+  /// User fields kept out of the public `users` documents.
+  static const privateUserFields = ['phone', 'homeLat', 'homeLng', 'homeLabel'];
+
+  /// Thai numbers are kept as 0XXXXXXXXX; Firebase tokens carry +66XXXXXXXXX.
+  @visibleForTesting
+  static String e164(String localPhone) =>
+      localPhone.startsWith('0') ? '+66${localPhone.substring(1)}' : localPhone;
+
+  /// Public `users` documents still holding private fields (written by older
+  /// builds) whose fields this device loaded and may move into a phone
+  /// account, by doc ID. Decided when loading: a session that changes later
+  /// (a guest signing in) must not strip fields it never read.
+  final Set<String> _legacyUserIds = {};
 
   /// Field holding the auth user IDs allowed to read a private document.
   static const readersField = '_readers';
@@ -121,7 +145,12 @@ class FirestorePersistenceStore implements PersistenceStore {
     ...recordCollections,
     ...mapCollections,
     ...setCollections,
+    phoneAccountsCollection,
   ];
+
+  /// Whether this device may read every phone account (an admin).
+  bool get _readsAllPhoneAccounts =>
+      _authPhone() != null && !_restricted.contains(phoneAccountsCollection);
 
   @override
   Stream<void> get remoteChanges {
@@ -167,6 +196,12 @@ class FirestorePersistenceStore implements PersistenceStore {
   Query<Map<String, dynamic>> _query(String name) {
     final collection = _db.collection(name);
     if (!_restricted.contains(name)) return collection;
+    if (name == phoneAccountsCollection) {
+      return collection.where(
+        'phoneE164',
+        isEqualTo: _authPhone() ?? '-no-phone-',
+      );
+    }
     return collection.where(
       readersField,
       arrayContains: _authUid() ?? '-signed-out-',
@@ -181,22 +216,32 @@ class FirestorePersistenceStore implements PersistenceStore {
       return {for (final doc in snapshot.docs) doc.id: doc.data()};
     }
 
-    if (_restricted.contains(name)) {
-      return _authUid() == null ? {} : read();
+    Future<Map<String, Map<String, dynamic>>> readRestricted() {
+      final signedInAs = name == phoneAccountsCollection
+          ? _authPhone()
+          : _authUid();
+      return signedInAs == null ? Future.value({}) : read();
     }
-    if (!privateCollections.contains(name)) return read();
+
+    if (_restricted.contains(name)) return readRestricted();
+    if (!privateCollections.contains(name) && name != phoneAccountsCollection) {
+      return read();
+    }
     try {
       return await read();
     } on FirebaseException catch (error) {
       if (error.code != 'permission-denied') rethrow;
       _restricted.add(name);
-      return read();
+      return readRestricted();
     }
   }
 
   @override
   Future<String?> load() async {
-    debugPrint('Firestore load as ${_authUid() ?? 'signed out'}');
+    debugPrint(
+      'Firestore load as ${_authUid() ?? 'signed out'}'
+      '${_authPhone() == null ? '' : ' (with a phone)'}',
+    );
     final localRaw = await _localStore.load();
     final localData = localRaw == null
         ? <String, dynamic>{}
@@ -210,9 +255,18 @@ class FirestorePersistenceStore implements PersistenceStore {
     }
     final remote = <String, Map<String, Map<String, dynamic>>>{};
     for (final name in _allCollections) {
-      remote[name] = await _readCollection(name);
+      try {
+        remote[name] = await _readCollection(name);
+      } on FirebaseException catch (error) {
+        throw FirebaseException(
+          plugin: error.plugin,
+          code: error.code,
+          message: 'reading $name: ${error.message}',
+        );
+      }
     }
     await _relistenIfNeeded(restrictedBefore);
+    _mergePhoneAccounts(remote);
 
     // Empty database: keep local data (or seed data) and upload it on save.
     if (remote.values.every((docs) => docs.isEmpty)) {
@@ -261,6 +315,46 @@ class FirestorePersistenceStore implements PersistenceStore {
     return jsonEncode(data);
   }
 
+  /// Puts each readable phone account back on its user record, so AppState
+  /// sees this user's own phone and home (or everyone's, for an admin).
+  /// Private fields still on legacy public documents are kept only for the
+  /// signed-in user's own profile, or for an admin.
+  void _mergePhoneAccounts(
+    Map<String, Map<String, Map<String, dynamic>>> remote,
+  ) {
+    final users = remote['users']!;
+    _legacyUserIds.clear();
+    for (final entry in users.entries.toList()) {
+      final doc = entry.value;
+      if (!doc.keys.any(privateUserFields.contains)) continue;
+      final authUid = doc['authUid'];
+      final phone = doc['phone'];
+      final claimed = authUid is String && authUid.isNotEmpty;
+      final mine =
+          (claimed && authUid == _authUid()) ||
+          (phone is String && phone.isNotEmpty && e164(phone) == _authPhone());
+      if (!mine && !_readsAllPhoneAccounts) {
+        users[entry.key] = Map.of(doc)
+          ..removeWhere((key, _) => privateUserFields.contains(key));
+        continue;
+      }
+      // Kept here, so the next save writes its phone account with it.
+      if (claimed && phone is String && phone.isNotEmpty) {
+        _legacyUserIds.add(entry.key);
+      }
+    }
+    for (final account in remote[phoneAccountsCollection]!.values) {
+      final userId = account['userId'];
+      if (userId is! String) continue;
+      final user = users[docId(userId)];
+      if (user == null) continue;
+      users[docId(userId)] = {
+        ...user,
+        for (final field in privateUserFields) field: account[field],
+      };
+    }
+  }
+
   @override
   Future<void> save(String payload) => _save(payload, baseline: false);
 
@@ -300,12 +394,15 @@ class FirestorePersistenceStore implements PersistenceStore {
       }
       for (final doc in desired.entries) {
         final json = canonicalJson(doc.value);
+        final moveLegacy =
+            name == 'users' && _mayMoveLegacyUser(doc.key, doc.value);
         if (baseline &&
             known.containsKey(doc.key) &&
+            !moveLegacy &&
             !_readersChanged(name, doc.key, doc.value)) {
           continue;
         }
-        if (known[doc.key] == json) continue;
+        if (known[doc.key] == json && !moveLegacy) continue;
         final path = '$name/${doc.key}';
         if (_refused[path] == json) continue;
         writes.add((
@@ -369,6 +466,7 @@ class FirestorePersistenceStore implements PersistenceStore {
         final refused =
             _refused.containsKey('${entry.key}/${doc.key}') &&
             _refused['${entry.key}/${doc.key}'] == doc.value;
+        if (entry.key == 'users' && !refused) _legacyUserIds.remove(doc.key);
         if (doc.value == null) {
           known.remove(doc.key);
           if (!refused) seen.remove(doc.key);
@@ -379,6 +477,13 @@ class FirestorePersistenceStore implements PersistenceStore {
       }
     }
   }
+
+  /// A legacy public profile whose private fields this device loaded and
+  /// may move into a phone account: the owner's own claimed profile, or any
+  /// claimed profile for an admin. Unclaimed profiles keep their phone so
+  /// their owner can still claim them by phone.
+  bool _mayMoveLegacyUser(String id, Map<String, dynamic> doc) =>
+      _legacyUserIds.contains(id);
 
   bool _readersChanged(String name, String id, Map<String, dynamic> doc) =>
       privateCollections.contains(name) &&
@@ -399,6 +504,18 @@ class FirestorePersistenceStore implements PersistenceStore {
             Map<String, dynamic>.from(item),
           ),
       };
+    }
+    final accounts = result[phoneAccountsCollection] = {};
+    for (final user in result['users']!.values) {
+      final phone = user['phone'];
+      if (phone is String && phone.isNotEmpty) {
+        accounts[docId(e164(phone))] = {
+          'userId': user['id'],
+          'phoneE164': e164(phone),
+          for (final field in privateUserFields) field: user[field],
+        };
+      }
+      user.removeWhere((key, _) => privateUserFields.contains(key));
     }
     for (final name in mapCollections) {
       final map = data[name] as Map? ?? const {};
@@ -433,7 +550,21 @@ class FirestorePersistenceStore implements PersistenceStore {
   /// Canonical JSON of a document as read from Firestore, comparable with
   /// what [documentsFromEnvelope] produces.
   static String _comparable(String collection, Map<String, dynamic>? doc) =>
-      canonicalJson(doc == null ? null : _withoutDerived(collection, doc));
+      canonicalJson(
+        doc == null ? null : _withoutDerivedOrPrivate(collection, doc),
+      );
+
+  /// [_withoutDerived], and for profiles also without the private fields a
+  /// legacy document may still hold.
+  static Map<String, dynamic> _withoutDerivedOrPrivate(
+    String collection,
+    Map<String, dynamic> doc,
+  ) {
+    final result = _withoutDerived(collection, doc);
+    if (collection != 'users') return result;
+    return Map.of(result)
+      ..removeWhere((key, _) => privateUserFields.contains(key));
+  }
 
   /// Firestore doc IDs cannot contain `/` or be `.`/`..`.
   @visibleForTesting

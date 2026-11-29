@@ -6,7 +6,9 @@ rules_version = '2';
 // verified phone number (OTP) as a member. Guests may only read public data.
 //
 // Public: users, products, reviews, pickupPoints, images,
-//         reservedListingPreviousStatus.
+//         reservedListingPreviousStatus. Profiles carry no phone number or
+//         home location: those live in /phoneAccounts/{+66…}, readable only
+//         by that phone and admins.
 // Private: everything else carries a `_readers` list of Firebase Auth user
 //          IDs (written by FirestorePersistenceStore) and only those phones
 //          (and admins) may read or change it.
@@ -88,26 +90,58 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Kept on /phoneAccounts, never on a public profile.
+    function noPrivateProfileFields() {
+      return !request.resource.data.keys().hasAny(['phone', 'homeLat', 'homeLng', 'homeLabel']);
+    }
+
     match /users/{userId} {
       allow read: if signedIn();
-      // Registration: the new account belongs to the phone that verified it.
+      // Registration: the new account belongs to the phone that verified it
+      // (its /phoneAccounts document is written in the same batch).
       allow create: if hasPhone()
         && request.resource.data.id == userId
         && request.resource.data.authUid == request.auth.uid
-        && phoneMatches(request.resource.data.phone)
+        && noPrivateProfileFields()
         && request.resource.data.role == 'member'
         && request.resource.data.isSuspended == false;
       allow update: if isAdmin()
-        // The owner (or the owner's phone claiming an older account) may edit
-        // their profile, but not their role, phone or suspension.
-        || ((resource.data.authUid == request.auth.uid || phoneMatches(resource.data.phone))
+        // The owner may edit their profile, but not their role or suspension.
+        // A profile from an older build may still hold the phone: that phone
+        // may claim it, and the private fields move to /phoneAccounts.
+        || ((resource.data.authUid == request.auth.uid
+              || phoneMatches(resource.data.get('phone', null)))
             && hasPhone()
             && request.resource.data.authUid == request.auth.uid
-            && !changedKeys().hasAny(['id', 'phone', 'role', 'isSuspended', 'suspensionReason']))
+            && noPrivateProfileFields()
+            // A phone may only leave the profile into this phone's account.
+            && (resource.data.get('phone', null) == null
+                || getAfter(/databases/$(database)/documents/phoneAccounts/$(request.auth.token.phone_number))
+                     .data.userId == userId)
+            && !changedKeys().hasAny(['id', 'role', 'isSuspended', 'suspensionReason']))
         // The other side of a completed deal counts it on this profile.
         || (hasPhone()
             && changedKeys().hasOnly(['successfulDeals'])
             && request.resource.data.successfulDeals == resource.data.successfulDeals + 1);
+      allow delete: if isAdmin();
+    }
+
+    // A member's phone number and home location, keyed by the phone in
+    // E.164 form. Only that phone (and admins) may read it, so no one can
+    // look up another member's number or where they live.
+    match /phoneAccounts/{phoneId} {
+      allow read: if isAdmin() || isSummaryReader()
+        || (hasPhone() && resource.data.phoneE164 == request.auth.token.phone_number);
+      // A phone may only describe itself, and only for its own account.
+      allow create, update: if isAdmin()
+        || (hasPhone()
+            && phoneId == request.auth.token.phone_number
+            && request.resource.data.phoneE164 == phoneId
+            && phoneMatches(request.resource.data.phone)
+            && request.resource.data.userId is string
+            && getAfter(/databases/$(database)/documents/users/$(request.resource.data.userId))
+                 .data.authUid == request.auth.uid
+            && (resource == null || request.resource.data.userId == resource.data.userId));
       allow delete: if isAdmin();
     }
 
@@ -174,9 +208,10 @@ service cloud.firestore {
     }
 
     // Readable by every member: whoever posts a listing notifies the people
-    // whose alert area covers it. Holds the same home point as the profile.
+    // whose alert area covers it. The app stores the centre only to about
+    // 1 km, not the exact home point. Guests see only their own (none).
     match /areaAlertSubscriptions/{id} {
-      allow read: if signedIn();
+      allow read: if privateRead() || hasPhone();
       allow create: if privateCreate();
       allow update: if privateUpdate();
       allow delete: if privateDelete();
