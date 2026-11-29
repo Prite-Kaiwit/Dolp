@@ -228,7 +228,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (_sessionUserSuspended) {
         _persistenceWarning = 'บัญชีนี้ถูกระงับ กรุณาติดต่อผู้ดูแลระบบ';
       }
-      await flush();
+      await flush(loadedState: true);
     } on Object catch (error, stackTrace) {
       lastPersistenceError = '$error';
       _persistenceWarning = 'ข้อมูลในเครื่องเสียหาย จึงสำรองข้อมูลและเริ่มใหม่';
@@ -272,14 +272,22 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _saveTimer = Timer(_saveDebounce, () => unawaited(flush()));
   }
 
-  Future<void> flush() async {
+  /// Saves the current state. With [loadedState], the state was just rebuilt
+  /// from the store, so records already stored are not written back.
+  Future<void> flush({bool loadedState = false}) async {
     _saveTimer?.cancel();
     if (!_initialized) return;
+    final store = _store;
     _writeQueue = _writeQueue.then((_) async {
       try {
         final referencedImages = <String>{};
         final data = await _toPersistenceJson(referencedImages);
-        await _store.save(jsonEncode(data));
+        final payload = jsonEncode(data);
+        if (loadedState && store is FirestorePersistenceStore) {
+          await store.saveLoadedState(payload);
+        } else {
+          await store.save(payload);
+        }
         await _store.deleteUnreferencedImages(referencedImages);
         lastPersistenceError = null;
       } catch (error, stackTrace) {
@@ -311,6 +319,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (decoded is! Map<String, dynamic>) return;
       await _restoreFromJson(_migrate(decoded));
       lastPersistenceError = null;
+      await flush(loadedState: true);
       notifyListeners();
     } catch (error, stackTrace) {
       lastPersistenceError = '$error';

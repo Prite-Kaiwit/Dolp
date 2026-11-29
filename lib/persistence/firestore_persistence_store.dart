@@ -59,6 +59,14 @@ class FirestorePersistenceStore implements PersistenceStore {
   String? _restrictedUid;
   String? _listeningUid;
 
+  /// `_readers` of each private document as last read: collection -> doc id
+  /// -> canonical JSON.
+  final Map<String, Map<String, String>> _remoteReaders = {};
+
+  /// Writes the rules refused: document path -> the JSON that was refused
+  /// (null for a delete). The same write is not tried again.
+  final Map<String, String?> _refused = {};
+
   /// Envelope keys that hold lists of records with an `id` field.
   static const recordCollections = [
     'users',
@@ -98,8 +106,13 @@ class FirestorePersistenceStore implements PersistenceStore {
   static const imagesCollection = 'images';
   static const _maxBatchWrites = 450;
 
-  /// Last known server state: collection -> doc id -> canonical JSON.
+  /// What this device last saved or adopted for each document: collection ->
+  /// doc id -> canonical JSON. Saves only write documents that differ.
   final Map<String, Map<String, String>> _synced = {};
+
+  /// What the server held when last read or written, in the same form; the
+  /// listeners compare against this to spot changes made elsewhere.
+  final Map<String, Map<String, String>> _seen = {};
   final _remoteChanges = StreamController<void>.broadcast();
   final List<StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>
   _subscriptions = [];
@@ -122,7 +135,7 @@ class FirestorePersistenceStore implements PersistenceStore {
       _subscriptions.add(
         _query(name).snapshots().listen((snapshot) {
           if (snapshot.metadata.hasPendingWrites) return;
-          final known = _synced[name] ?? const {};
+          final known = _seen[name] ?? const {};
           final changed = snapshot.docChanges.any((change) {
             final id = change.doc.id;
             if (change.type == DocumentChangeType.removed) {
@@ -203,6 +216,7 @@ class FirestorePersistenceStore implements PersistenceStore {
     // Empty database: keep local data (or seed data) and upload it on save.
     if (remote.values.every((docs) => docs.isEmpty)) {
       _synced.clear();
+      _seen.clear();
       // A local payload holding only device keys cannot rebuild the data.
       return localData.containsKey('users') ? localRaw : null;
     }
@@ -214,6 +228,20 @@ class FirestorePersistenceStore implements PersistenceStore {
           entry.key: {
             for (final doc in entry.value.entries)
               doc.key: _comparable(entry.key, doc.value),
+          },
+      });
+    _seen
+      ..clear()
+      ..addAll({
+        for (final entry in _synced.entries) entry.key: Map.of(entry.value),
+      });
+    _remoteReaders
+      ..clear()
+      ..addAll({
+        for (final name in privateCollections)
+          name: {
+            for (final doc in remote[name]!.entries)
+              doc.key: canonicalJson(doc.value[readersField]),
           },
       });
 
@@ -233,7 +261,18 @@ class FirestorePersistenceStore implements PersistenceStore {
   }
 
   @override
-  Future<void> save(String payload) async {
+  Future<void> save(String payload) => _save(payload, baseline: false);
+
+  /// Saves the state just rebuilt from [load] without rewriting documents
+  /// that already exist in Firestore. Restoring fills in defaults (fields
+  /// added in newer app versions, recomputed values), so the rebuilt copy of
+  /// someone else's record can differ from the stored one; writing it back
+  /// would be refused by the rules and start a reload loop. Records that are
+  /// not in Firestore yet are still uploaded.
+  Future<void> saveLoadedState(String payload) =>
+      _save(payload, baseline: true);
+
+  Future<void> _save(String payload, {required bool baseline}) async {
     final data = jsonDecode(payload) as Map<String, dynamic>;
     await _localStore.save(
       jsonEncode({
@@ -242,26 +281,46 @@ class FirestorePersistenceStore implements PersistenceStore {
       }),
     );
 
-    final writes = <({String path, void Function(WriteBatch) apply})>[];
+    final writes =
+        <({String path, String? json, void Function(WriteBatch) apply})>[];
     final pending = <String, Map<String, String?>>{};
     for (final entry in documentsFromEnvelope(data).entries) {
       final name = entry.key;
       final desired = entry.value;
       final known = _synced[name] ?? const {};
       final collection = _db.collection(name);
+      if (baseline) {
+        // Adopt the rebuilt form of stored records as the synced version,
+        // and forget stored records this device does not hold.
+        _synced[name] = {
+          for (final doc in desired.entries)
+            if (known.containsKey(doc.key)) doc.key: canonicalJson(doc.value),
+        };
+      }
       for (final doc in desired.entries) {
         final json = canonicalJson(doc.value);
+        if (baseline &&
+            known.containsKey(doc.key) &&
+            !_readersChanged(name, doc.key, doc.value)) {
+          continue;
+        }
         if (known[doc.key] == json) continue;
+        final path = '$name/${doc.key}';
+        if (_refused[path] == json) continue;
         writes.add((
-          path: '$name/${doc.key}',
+          path: path,
+          json: json,
           apply: (batch) => batch.set(collection.doc(doc.key), doc.value),
         ));
         (pending[name] ??= {})[doc.key] = json;
       }
       for (final id in known.keys) {
-        if (desired.containsKey(id)) continue;
+        if (baseline || desired.containsKey(id)) continue;
+        final path = '$name/$id';
+        if (_refused[path] == null && _refused.containsKey(path)) continue;
         writes.add((
-          path: '$name/$id',
+          path: path,
+          json: null,
           apply: (batch) => batch.delete(collection.doc(id)),
         ));
         (pending[name] ??= {})[id] = null;
@@ -286,8 +345,9 @@ class FirestorePersistenceStore implements PersistenceStore {
             await single.commit();
           } on FirebaseException catch (error) {
             if (error.code != 'permission-denied') rethrow;
-            // Recorded as synced so it is not retried on every save; the next
-            // reload brings back what the server holds.
+            // Remembered so the same write is not retried after every reload
+            // (a refused write rolls back, which itself triggers a reload).
+            _refused[write.path] = write.json;
             debugPrint('Firestore refused ${write.path}');
           }
         }
@@ -296,15 +356,24 @@ class FirestorePersistenceStore implements PersistenceStore {
 
     for (final entry in pending.entries) {
       final known = _synced[entry.key] ??= {};
+      final seen = _seen[entry.key] ??= {};
       for (final doc in entry.value.entries) {
+        final refused = _refused.containsKey('${entry.key}/${doc.key}') &&
+            _refused['${entry.key}/${doc.key}'] == doc.value;
         if (doc.value == null) {
           known.remove(doc.key);
+          if (!refused) seen.remove(doc.key);
         } else {
           known[doc.key] = doc.value!;
+          if (!refused) seen[doc.key] = doc.value!;
         }
       }
     }
   }
+
+  bool _readersChanged(String name, String id, Map<String, dynamic> doc) =>
+      privateCollections.contains(name) &&
+      _remoteReaders[name]?[id] != canonicalJson(doc[readersField]);
 
   /// Splits an AppState envelope into collection -> doc id -> document.
   @visibleForTesting

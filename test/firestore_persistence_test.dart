@@ -197,6 +197,47 @@ void main() {
     expect((await db.collection('users').doc('u1').get()).data()?['rating'], 3);
   });
 
+  test('state rebuilt after loading is not written back', () async {
+    final db = FakeFirebaseFirestore();
+    final store = FirestorePersistenceStore(
+      firestore: db,
+      local: InMemoryPersistenceStore(),
+    );
+    // Stored by an older app version, without the newer authUid field.
+    await db.collection('users').doc('u1').set({'id': 'u1', 'name': 'A'});
+    await store.load();
+
+    const rebuilt =
+        '{"schemaVersion":1,"users":[{"id":"u1","name":"A","authUid":""},'
+        '{"id":"u2","name":"New"}]}';
+    await store.saveLoadedState(rebuilt);
+    expect(
+      (await db.collection('users').doc('u1').get()).data(),
+      {'id': 'u1', 'name': 'A'},
+      reason: 'someone else\'s record is left as stored',
+    );
+    expect(
+      (await db.collection('users').doc('u2').get()).exists,
+      isTrue,
+      reason: 'records missing from Firestore are still uploaded',
+    );
+
+    await store.save(rebuilt);
+    expect((await db.collection('users').doc('u1').get()).data(), {
+      'id': 'u1',
+      'name': 'A',
+    });
+    await store.save(
+      '{"schemaVersion":1,"users":[{"id":"u1","name":"Edited","authUid":""},'
+      '{"id":"u2","name":"New"}]}',
+    );
+    expect(
+      (await db.collection('users').doc('u1').get()).data()?['name'],
+      'Edited',
+      reason: 'a real edit is still saved',
+    );
+  });
+
   test('records deleted locally are deleted remotely', () async {
     final db = FakeFirebaseFirestore();
     final store = FirestorePersistenceStore(
