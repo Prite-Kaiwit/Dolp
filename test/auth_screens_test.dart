@@ -42,6 +42,30 @@ void main() {
     expect(find.text('รหัสผ่าน'), findsNothing);
   });
 
+  testWidgets('login shows a bad phone number under the field', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+    await tester.enterText(find.byType(TextField), '12345');
+    await tester.tap(find.text('ขอรหัส OTP'));
+    await tester.pump();
+
+    expect(find.text('กรุณากรอกเบอร์โทร 10 หลักขึ้นต้นด้วย 0'), findsOneWidget);
+    expect(find.byType(PhoneOtpScreen), findsNothing);
+  });
+
+  testWidgets('social sign-in buttons say they are not available yet', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+    final line = find.bySemanticsLabel('เข้าสู่ระบบด้วย LINE');
+    await tester.ensureVisible(line);
+    await tester.tap(line);
+    await tester.pump();
+
+    expect(find.textContaining('LINE จะเปิดให้ใช้เร็วๆ นี้'), findsOneWidget);
+  });
+
   testWidgets('OTP screen rejects an incorrect code', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(
