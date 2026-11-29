@@ -243,6 +243,9 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                       ),
                       decoration: InputDecoration(
                         counterText: '',
+                        // The theme's 18 px side padding leaves no room for
+                        // the digit in a 44 px box.
+                        contentPadding: EdgeInsets.zero,
                         filled: true,
                         fillColor: AppColors.grayBg,
                         border: OutlineInputBorder(
@@ -250,7 +253,10 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                         ),
                       ),
                       onChanged: (value) {
-                        setState(() => _otpError = null);
+                        // A failed send stays on screen: typing cannot fix it.
+                        if (_request != null) {
+                          setState(() => _otpError = null);
+                        }
                         if (value.isNotEmpty && index < 5) {
                           _focusNodes[index + 1].requestFocus();
                         } else if (value.isEmpty && index > 0) {

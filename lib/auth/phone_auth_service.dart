@@ -43,6 +43,10 @@ class PhoneAuthFailure implements Exception {
   String toString() => message;
 }
 
+/// Fictional numbers registered under Firebase Authentication > Phone >
+/// "Phone numbers for testing" (code 123456); see docs/TEST_ACCOUNTS.md.
+const firebaseTestPhones = {'0800000001', '0800000002', '0800000009'};
+
 /// `0812345678` -> `+66812345678`.
 String toThaiE164(String localPhone) {
   final digits = localPhone.replaceAll(RegExp(r'\D'), '');
@@ -68,6 +72,14 @@ class FirebasePhoneAuthService implements PhoneAuthService {
           confirmation: confirmation,
         );
       }
+      // Test numbers need no SMS, so skip the device check (Play Integrity,
+      // or a reCAPTCHA page in the browser) that can fail on sideloaded APKs
+      // and emulators. Firebase only allows this for its test numbers.
+      await _auth.setSettings(
+        appVerificationDisabledForTesting: firebaseTestPhones.contains(
+          localPhone,
+        ),
+      );
       final completer = Completer<PhoneCodeRequest>();
       await _auth.verifyPhoneNumber(
         phoneNumber: phone,
