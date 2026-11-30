@@ -13,6 +13,10 @@ enum AppNotificationType {
 class AppNotification {
   final String id;
   final String userId;
+
+  /// The member who sent it. The Firestore rules check that the sender
+  /// shares the chat, order or listing it is about with the recipient.
+  final String? senderId;
   final AppNotificationType type;
   final String title;
   final String body;
@@ -24,6 +28,7 @@ class AppNotification {
   const AppNotification({
     required this.id,
     required this.userId,
+    this.senderId,
     required this.type,
     required this.title,
     required this.body,
@@ -38,6 +43,7 @@ class AppNotification {
   Map<String, Object?> toJson() => {
     'id': id,
     'userId': userId,
+    if (senderId != null) 'senderId': senderId,
     'type': type.name,
     'title': title,
     'body': body,
@@ -51,6 +57,9 @@ class AppNotification {
       AppNotification(
         id: jsonString(json['id'], 'missing-notification'),
         userId: jsonString(json['userId']),
+        senderId: json['senderId'] is String
+            ? json['senderId'] as String
+            : null,
         type: jsonEnum(
           AppNotificationType.values,
           json['type'],
@@ -78,6 +87,7 @@ class AppNotification {
     return AppNotification(
       id: id ?? this.id,
       userId: userId ?? this.userId,
+      senderId: senderId,
       type: type ?? this.type,
       title: title ?? this.title,
       body: body ?? this.body,

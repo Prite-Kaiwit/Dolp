@@ -7,6 +7,7 @@ import 'package:moor_market/models/user.dart';
 import 'package:moor_market/models/chat.dart';
 import 'package:moor_market/models/meetup_agreement.dart';
 import 'package:moor_market/models/notification.dart';
+import 'package:moor_market/persistence/in_memory_persistence_store.dart';
 import 'package:moor_market/state/app_state.dart';
 
 void main() {
@@ -237,6 +238,52 @@ void main() {
       expect(appState.cartItems, isEmpty);
       appState.clearCart();
       expect(appState.cartItems, isEmpty);
+    },
+  );
+
+  test(
+    'an order carries what the Firestore rules check: listing link, deal, sender',
+    () {
+      // A fresh state: other tests leave completed deals in the shared one.
+      final appState = AppState.createForTesting(
+        store: InMemoryPersistenceStore(),
+      );
+      appState.signInVerifiedPhone('0800000001');
+      final product = _product(appState, 'prod_2');
+      final buyerId = appState.currentUser.id;
+      int deals(String userId) => appState.userById(userId)!.successfulDeals;
+      final buyerBefore = deals(buyerId);
+      final sellerBefore = deals(product.sellerId);
+
+      appState.addToCart(product);
+      final order = appState
+          .createOrderForSeller(
+            product.sellerId,
+            paymentMethod: PaymentMethod.cashOnHandover,
+          )
+          .order!;
+      expect(order.toJson()['productIds'], [product.id]);
+      final reserved = _product(appState, product.id);
+      expect(reserved.status, ListingStatus.reserved);
+      expect(reserved.reservedOrderId, order.id);
+      expect(reserved.toJson()['reservedOrderId'], order.id);
+      expect(
+        _product(appState, 'prod_6').toJson().containsKey('reservedOrderId'),
+        isFalse,
+        reason: 'listings never reserved keep their stored form',
+      );
+      final toSeller = appState.notifications.firstWhere(
+        (item) => item.userId == product.sellerId && item.refId == order.id,
+      );
+      expect(toSeller.senderId, buyerId);
+      expect(toSeller.toJson()['senderId'], buyerId);
+
+      expect(appState.completeOrder(order.id), isNull);
+      expect(_product(appState, product.id).status, ListingStatus.sold);
+      expect(deals(buyerId), buyerBefore + 1);
+      expect(deals(product.sellerId), sellerBefore + 1);
+      expect(appState.completeOrder(order.id), isNotNull);
+      expect(deals(buyerId), buyerBefore + 1, reason: 'counted once');
     },
   );
 

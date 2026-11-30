@@ -143,6 +143,8 @@ class OrderModel {
     'buyerId': buyerId,
     'sellerId': sellerId,
     'items': items.map((item) => item.toJson()).toList(),
+    // Lets the Firestore rules check which listings this order may reserve.
+    'productIds': items.map((item) => item.productId).toList(),
     'totalPrice': totalPrice,
     'paymentMethod': paymentMethod.name,
     'pickupType': pickupType.name,

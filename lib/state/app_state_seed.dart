@@ -5,6 +5,7 @@ extension _AppStateSeed on AppState {
   void _initMockData() {
     _exactLocationsByProductId.clear();
     _reservedListingPreviousStatus.clear();
+    _deals.clear();
     _blockedUserPairs.clear();
     _suspendedUserReasons.clear();
     _safetyTipsAcknowledgedBy.clear();
@@ -632,6 +633,7 @@ extension _AppStateSeed on AppState {
         previousStatus: OrderStatus.pending,
       ),
     ];
+    _recordCompletedOrderDeals();
     _recalculateSuccessfulDeals();
     _setSeedListingStatus('prod_1', ListingStatus.reserved);
     _setSeedListingStatus('prod_14', ListingStatus.reserved);

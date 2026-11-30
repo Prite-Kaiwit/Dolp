@@ -125,6 +125,7 @@ extension AppStateNotifications on AppState {
       AppNotification(
         id: 'notif_${DateTime.now().microsecondsSinceEpoch}_${_notificationSequence++}',
         userId: userId,
+        senderId: isLoggedIn ? currentUser.id : null,
         type: type,
         title: title,
         body: body,

@@ -5,7 +5,7 @@ rules_version = '2';
 // Every app install signs in to Firebase: anonymously as a guest, or with a
 // verified phone number (OTP) as a member. Guests may only read public data.
 //
-// Public: users, products, reviews, pickupPoints, images,
+// Public: users, products, reviews, pickupPoints, images, deals,
 //         reservedListingPreviousStatus. Profiles carry no phone number or
 //         home location: those live in /phoneAccounts/{+66…}, readable only
 //         by that phone and admins.
@@ -50,11 +50,18 @@ service cloud.firestore {
         /databases/$(database)/documents/users/$(userId)).data.authUid == request.auth.uid;
     }
 
-    // Fields each device recomputes from public reviews; older documents may
-    // still hold them, so dropping them does not count as a change.
+    // Fields each device recomputes from public reviews and deals; older
+    // documents may still hold them, so dropping them does not count as a
+    // change.
     function changedKeys() {
       return request.resource.data.diff(resource.data).affectedKeys()
-        .difference(['rating', 'reviewCount', 'sellerRating', 'sellerReviewCount'].toSet());
+        .difference(['rating', 'reviewCount', 'sellerRating', 'sellerReviewCount',
+                     'successfulDeals'].toSet());
+    }
+
+    // An order as it will be once this request (or batch) is written.
+    function orderAfter(orderId) {
+      return getAfter(/databases/$(database)/documents/orders/$(orderId)).data;
     }
 
     function isReader() {
@@ -118,11 +125,7 @@ service cloud.firestore {
             && (resource.data.get('phone', null) == null
                 || getAfter(/databases/$(database)/documents/phoneAccounts/$(request.auth.token.phone_number))
                      .data.userId == userId)
-            && !changedKeys().hasAny(['id', 'role', 'isSuspended', 'suspensionReason']))
-        // The other side of a completed deal counts it on this profile.
-        || (hasPhone()
-            && changedKeys().hasOnly(['successfulDeals'])
-            && request.resource.data.successfulDeals == resource.data.successfulDeals + 1);
+            && !changedKeys().hasAny(['id', 'role', 'isSuspended', 'suspensionReason']));
       allow delete: if isAdmin();
     }
 
@@ -145,15 +148,54 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // A buyer may only move a listing along their own order for it:
+    // active -> reserved while the order is pending, reserved -> sold once it
+    // is completed, reserved -> active once it is cancelled or disputed.
+    // The order names its listings in `productIds`, and the listing keeps
+    // the order that reserved it in `reservedOrderId`.
+    function buyerMovesListing(productId) {
+      let before = resource.data;
+      let after = request.resource.data;
+      let orderId = after.get('reservedOrderId', null);
+      let order = orderAfter(orderId);
+      return hasPhone()
+        && changedKeys().hasOnly(['status', 'reservedOrderId'])
+        && orderId is string
+        && actsAs(order.buyerId)
+        && order.sellerId == before.sellerId
+        && productId in order.get('productIds', [])
+        && ((order.status == 'pending'
+              && before.status == 'active' && after.status == 'reserved')
+            || (before.get('reservedOrderId', null) == orderId
+                && before.status == 'reserved'
+                && ((order.status == 'completed' && after.status == 'sold')
+                    || (order.status in ['cancelled', 'disputed']
+                        && after.status == 'active'))));
+    }
+
     match /products/{productId} {
       allow read: if signedIn();
       allow create: if isAdmin() || actsAs(request.resource.data.sellerId);
       allow update: if isAdmin()
         || (actsAs(resource.data.sellerId)
             && request.resource.data.sellerId == resource.data.sellerId)
-        // A buyer's order reserves, sells or releases the listing.
-        || (hasPhone() && changedKeys().hasOnly(['status']));
+        || buyerMovesListing(productId);
       allow delete: if isAdmin() || actsAs(resource.data.sellerId);
+    }
+
+    // One document per completed order, keyed by the order ID so a deal is
+    // counted once. Profiles show how many deals each member took part in.
+    match /deals/{orderId} {
+      allow read: if signedIn();
+      allow create: if hasPhone()
+        && request.resource.data.key == orderId
+        && orderAfter(orderId).status == 'completed'
+        && request.resource.data.value.buyerId == orderAfter(orderId).buyerId
+        && request.resource.data.value.sellerId == orderAfter(orderId).sellerId
+        && (actsAs(request.resource.data.value.buyerId)
+            || actsAs(request.resource.data.value.sellerId));
+      allow update: if false;
+      allow delete: if isAdmin();
     }
 
     match /reviews/{reviewId} {
@@ -174,6 +216,7 @@ service cloud.firestore {
     }
 
     // Which status a reserved listing returns to; written by buyers too.
+    // Buyers can only ever return a listing to active (see products).
     match /reservedListingPreviousStatus/{productId} {
       allow read: if signedIn();
       allow write: if hasPhone();
@@ -231,11 +274,36 @@ service cloud.firestore {
       allow delete: if privateDelete();
     }
 
-    // Members notify each other (new order, new message), so anyone with a
-    // phone may create one; only its reader may read, mark or delete it.
+    // Members notify each other, but only about something they share with
+    // the recipient: a chat, an order, or (for area alerts) their own new
+    // listing. The sender signs it with `senderId` and cannot read it back.
+    // Report and system notices come from admins only.
+    function bothIn(record, senderId, recipientId) {
+      return record.buyerId in [senderId, recipientId]
+        && record.sellerId in [senderId, recipientId];
+    }
+    function memberNotification() {
+      let n = request.resource.data;
+      return hasPhone()
+        && actsAs(n.senderId)
+        && n.senderId != n.userId
+        && n.get('readAt', null) == null
+        && n._readers == [get(/databases/$(database)/documents/users/$(n.userId)).data.authUid]
+        && ((n.type in ['newMessage', 'meetupProposed', 'meetupResponded']
+              && n.refType == 'chat'
+              && bothIn(getAfter(/databases/$(database)/documents/conversations/$(n.refId)).data,
+                        n.senderId, n.userId))
+            || (n.type == 'orderStatusChanged'
+                && n.refType == 'order'
+                && bothIn(orderAfter(n.refId), n.senderId, n.userId))
+            || (n.type == 'newListingNearby'
+                && n.refType == 'product'
+                && getAfter(/databases/$(database)/documents/products/$(n.refId)).data.sellerId == n.senderId));
+    }
+
     match /notifications/{id} {
       allow read: if privateRead();
-      allow create: if hasPhone();
+      allow create: if isAdmin() || memberNotification();
       allow update: if privateUpdate();
       allow delete: if privateDelete();
     }

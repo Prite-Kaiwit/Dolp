@@ -131,7 +131,10 @@ extension AppStateOrders on AppState {
     for (final product in currentProducts) {
       final index = products.indexWhere((item) => item.id == product.id);
       _reservedListingPreviousStatus[product.id] = product.status;
-      products[index] = product.copyWith(status: ListingStatus.reserved);
+      products[index] = product.copyWith(
+        status: ListingStatus.reserved,
+        reservedOrderId: order.id,
+      );
     }
     orders.insert(0, order);
     cartItems.removeWhere((item) => item.sellerId == sellerId);
@@ -223,7 +226,8 @@ extension AppStateOrders on AppState {
       }
       _reservedListingPreviousStatus.remove(item.productId);
     }
-    _incrementSuccessfulDeals(order);
+    _recordDeal(orders[index]);
+    _recalculateSuccessfulDeals();
     _notifyOrderParticipants(order, body: 'คำสั่งซื้อ ${order.id} สำเร็จแล้ว');
     notifyListeners();
     return null;
@@ -293,33 +297,34 @@ extension AppStateOrders on AppState {
     }
   }
 
-  void _incrementSuccessfulDeals(OrderModel order) {
-    users = users.map((user) {
-      if (user.id == order.buyerId || user.id == order.sellerId) {
-        return user.copyWith(successfulDeals: user.successfulDeals + 1);
-      }
-      return user;
-    }).toList();
-    currentUser =
-        users.where((user) => user.id == currentUser.id).firstOrNull ??
-        currentUser;
+  /// Records [order] as a deal once (keyed by its ID), so both members'
+  /// profiles count it. The rules only accept it for a completed order.
+  void _recordDeal(OrderModel order) {
+    _deals.putIfAbsent(
+      order.id,
+      () => {
+        'buyerId': order.buyerId,
+        'sellerId': order.sellerId,
+        'completedAt': (order.completedAt ?? DateTime.now())
+            .toUtc()
+            .toIso8601String(),
+      },
+    );
+  }
+
+  void _recordCompletedOrderDeals() {
+    for (final order in orders) {
+      if (order.status == OrderStatus.completed) _recordDeal(order);
+    }
   }
 
   void _recalculateSuccessfulDeals() {
     final completedByUser = <String, int>{};
-    for (final order in orders.where(
-      (item) => item.status == OrderStatus.completed,
-    )) {
-      completedByUser.update(
-        order.buyerId,
-        (count) => count + 1,
-        ifAbsent: () => 1,
-      );
-      completedByUser.update(
-        order.sellerId,
-        (count) => count + 1,
-        ifAbsent: () => 1,
-      );
+    for (final deal in _deals.values) {
+      for (final userId in {deal['buyerId'], deal['sellerId']}) {
+        if (userId == null) continue;
+        completedByUser.update(userId, (count) => count + 1, ifAbsent: () => 1);
+      }
     }
     users = users
         .map(

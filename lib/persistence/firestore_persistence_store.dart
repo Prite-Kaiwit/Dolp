@@ -73,7 +73,7 @@ class FirestorePersistenceStore implements PersistenceStore {
   /// Fields every device recomputes from public data; storing them would make
   /// each device rewrite other people's documents.
   static const derivedFields = {
-    'users': ['rating', 'reviewCount'],
+    'users': ['rating', 'reviewCount', 'successfulDeals'],
     'products': ['sellerRating', 'sellerReviewCount'],
   };
 
@@ -108,6 +108,7 @@ class FirestorePersistenceStore implements PersistenceStore {
   static const mapCollections = [
     'privateProductLocations',
     'reservedListingPreviousStatus',
+    'deals',
     'suspendedUserReasons',
     'areaAlertSubscriptions',
   ];
@@ -443,18 +444,39 @@ class FirestorePersistenceStore implements PersistenceStore {
       } on FirebaseException catch (error) {
         if (error.code != 'permission-denied') rethrow;
         // One refused document fails the whole batch: write the rest alone.
-        for (final write in chunk) {
-          final single = _db.batch();
-          write.apply(single);
-          try {
-            await single.commit();
-          } on FirebaseException catch (error) {
-            if (error.code != 'permission-denied') rethrow;
-            // Remembered so the same write is not retried after every reload
-            // (a refused write rolls back, which itself triggers a reload).
-            _refused[write.path] = write.json;
-            debugPrint('Firestore refused ${write.path}');
+        // Some writes are only allowed once another lands (a listing is
+        // reserved through its order, a deal needs its completed order), so
+        // refused ones get a second try after the others.
+        var retry = chunk;
+        for (final lastPass in [false, true]) {
+          final refused =
+              <
+                ({String path, String? json, void Function(WriteBatch) apply})
+              >[];
+          for (final write in retry) {
+            final single = _db.batch();
+            write.apply(single);
+            try {
+              await single.commit();
+            } on FirebaseException catch (error) {
+              if (error.code != 'permission-denied') rethrow;
+              refused.add(write);
+              if (!lastPass) continue;
+              // Remembered so the same write is not retried after every
+              // reload (a refused write rolls back, which itself triggers a
+              // reload).
+              _refused[write.path] = write.json;
+              debugPrint('Firestore refused ${write.path}');
+            }
           }
+          if (refused.isEmpty || refused.length == retry.length) {
+            for (final write in lastPass ? const [] : refused) {
+              _refused[write.path] = write.json;
+              debugPrint('Firestore refused ${write.path}');
+            }
+            break;
+          }
+          retry = refused;
         }
       }
     }

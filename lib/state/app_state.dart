@@ -174,6 +174,10 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   List<OrderModel> orders = [];
   List<ReviewModel> reviews = [];
   final Map<String, ListingStatus> _reservedListingPreviousStatus = {};
+
+  /// Completed orders, by order ID: buyer, seller and completion time. Public,
+  /// unlike orders, so every device counts each member's successful deals.
+  final Map<String, Map<String, String>> _deals = {};
   int _orderSequence = 0;
 
   // Chats
@@ -475,6 +479,9 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
         for (final entry in _reservedListingPreviousStatus.entries)
           entry.key: entry.value.name,
       },
+      'deals': {
+        for (final entry in _deals.entries) entry.key: Map.of(entry.value),
+      },
       'reviews': reviews.map((item) => item.toJson()).toList(),
       'conversations': persistedConversations
           .map((item) => item.toJson())
@@ -572,6 +579,15 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       ordersWithImages.add(order.copyWith(items: items));
     }
     orders = ordersWithImages;
+    _deals
+      ..clear()
+      ..addAll({
+        for (final entry in jsonObject(data['deals']).entries)
+          entry.key: {
+            for (final field in jsonObject(entry.value).entries)
+              if (field.value is String) field.key: field.value as String,
+          },
+      });
     reviews = jsonList(
       data['reviews'],
     ).map((item) => ReviewModel.fromJson(jsonObject(item))).toList();
@@ -639,9 +655,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     _orderSequence = jsonInt(data['orderSequence']);
     _chatSequence = jsonInt(data['chatSequence']);
 
-    // Ratings come from reviews, which everyone can read. Deal counts stay as
-    // stored: orders are private, so a device cannot recount other people's.
+    // Ratings come from reviews and deal counts from deals, which everyone
+    // can read. Completed orders recorded before deals existed are added
+    // here by whichever of their two members opens the app.
     _recalculateRatings();
+    _recordCompletedOrderDeals();
+    _recalculateSuccessfulDeals();
     final sessionUserId = data['currentUserId'];
     _sessionUserMissing = false;
     _sessionUserSuspended = false;

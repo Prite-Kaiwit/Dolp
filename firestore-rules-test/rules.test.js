@@ -28,6 +28,8 @@ const BUYER = { uid: 'uid-buyer', phone: '+66800000001', id: 'user_01' };
 const SELLER = { uid: 'uid-seller', phone: '+66800000002', id: 'user_02' };
 const ADMIN = { uid: 'uid-admin', phone: '+66800000009', id: 'admin_01' };
 const STRANGER = { uid: 'uid-stranger', phone: '+66811111111', id: 'user_x' };
+// A buyer whose profile is already claimed by their phone.
+const SHOPPER = { uid: 'uid-shopper', phone: '+66822222222', id: 'user_03' };
 
 const local = (phone) => phone.replace('+66', '0');
 const member = (who) =>
@@ -67,6 +69,9 @@ beforeEach(async () => {
         });
       }
     }
+    await setDoc(doc(db, 'users', SHOPPER.id), {
+      id: SHOPPER.id, name: 'Shopper', authUid: SHOPPER.uid, role: 'member', isSuspended: false,
+    });
     await setDoc(doc(db, 'admins', ADMIN.phone), { note: 'test' });
     await setDoc(doc(db, 'products', 'p1'), {
       id: 'p1', sellerId: SELLER.id, title: 'Lamp', status: 'active', sellerRating: 4.9,
@@ -107,6 +112,7 @@ describe('guests (anonymous)', () => {
     );
     await assertFails(setDoc(doc(guest(), 'products', 'p2'), { id: 'p2', sellerId: SELLER.id }));
     await assertFails(setDoc(doc(guest(), 'notifications', 'n2'), { userId: SELLER.id, _readers: [] }));
+    await assertFails(setDoc(doc(guest(), 'deals', 'o1'), { key: 'o1', value: {} }));
   });
 });
 
@@ -148,19 +154,19 @@ describe('users', () => {
     await assertFails(updateDoc(doc(member(STRANGER), 'users', SELLER.id), { authUid: STRANGER.uid }));
   });
 
-  it('owners edit their profile; others only count a deal', async () => {
+  it('owners edit their profile; nobody else edits it, deal counts included', async () => {
     await assertSucceeds(updateDoc(doc(member(SELLER), 'users', SELLER.id), { name: 'Shop' }));
     await assertFails(updateDoc(doc(member(SELLER), 'users', SELLER.id), { isSuspended: false, suspensionReason: 'x' }));
     await assertFails(updateDoc(doc(member(STRANGER), 'users', SELLER.id), { name: 'Hacked' }));
     await assertFails(updateDoc(doc(member(STRANGER), 'users', SELLER.id), { successfulDeals: 99 }));
-    await assertSucceeds(updateDoc(doc(member(STRANGER), 'users', SELLER.id), { successfulDeals: 4 }));
+    await assertFails(updateDoc(doc(member(STRANGER), 'users', SELLER.id), { successfulDeals: 4 }));
   });
 
-  it('dropping a stale derived rating is not a change', async () => {
-    const db = member(STRANGER);
+  it('dropping stale derived fields is not a change', async () => {
+    const db = member(SELLER);
     const snap = await getDoc(doc(db, 'users', SELLER.id));
-    const { rating, ...rest } = snap.data();
-    await assertSucceeds(setDoc(doc(db, 'users', SELLER.id), { ...rest, successfulDeals: 4 }));
+    const { rating, successfulDeals, ...rest } = snap.data();
+    await assertSucceeds(setDoc(doc(db, 'users', SELLER.id), rest));
   });
 
   it('only admins suspend', async () => {
@@ -196,14 +202,92 @@ describe('phone accounts', () => {
 });
 
 describe('products', () => {
-  it('only the seller lists and edits; buyers may change the status', async () => {
+  it('only the seller lists and edits', async () => {
     const listing = { id: 'p2', sellerId: SELLER.id, title: 'Chair', status: 'active' };
     await assertFails(setDoc(doc(member(STRANGER), 'products', 'p2'), listing));
     await assertSucceeds(setDoc(doc(member(SELLER), 'products', 'p2'), listing));
     await assertFails(updateDoc(doc(member(STRANGER), 'products', 'p1'), { title: 'Mine' }));
-    await assertSucceeds(updateDoc(doc(member(STRANGER), 'products', 'p1'), { status: 'reserved' }));
+    await assertSucceeds(updateDoc(doc(member(SELLER), 'products', 'p1'), { status: 'hidden' }));
     await assertFails(deleteDoc(doc(member(STRANGER), 'products', 'p1')));
     await assertSucceeds(deleteDoc(doc(member(SELLER), 'products', 'p1')));
+  });
+
+  it('a stranger cannot mark another member listing sold, reserved or hidden', async () => {
+    for (const status of ['sold', 'reserved', 'hidden']) {
+      await assertFails(updateDoc(doc(member(STRANGER), 'products', 'p1'), { status }));
+    }
+  });
+
+  const order = (status, extra = {}) => ({
+    id: 'o9', buyerId: SHOPPER.id, sellerId: SELLER.id, status, productIds: ['p1'],
+    _readers: [SHOPPER.uid, SELLER.uid], ...extra,
+  });
+
+  it('a buyer reserves and completes a listing only through their order', async () => {
+    const db = member(SHOPPER);
+    const place = writeBatch(db);
+    place.set(doc(db, 'orders', 'o9'), order('pending'));
+    place.update(doc(db, 'products', 'p1'), { status: 'reserved', reservedOrderId: 'o9' });
+    await assertSucceeds(place.commit());
+    // Not sold while the order is still pending.
+    await assertFails(updateDoc(doc(db, 'products', 'p1'), { status: 'sold' }));
+    const done = writeBatch(db);
+    done.update(doc(db, 'orders', 'o9'), { status: 'completed' });
+    done.update(doc(db, 'products', 'p1'), { status: 'sold' });
+    await assertSucceeds(done.commit());
+  });
+
+  it('a cancelled order only returns the listing to active', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'orders', 'o9'), order('cancelled'));
+      await updateDoc(doc(ctx.firestore(), 'products', 'p1'), { status: 'reserved', reservedOrderId: 'o9' });
+    });
+    const db = member(SHOPPER);
+    await assertFails(updateDoc(doc(db, 'products', 'p1'), { status: 'hidden' }));
+    await assertFails(updateDoc(doc(db, 'products', 'p1'), { status: 'sold' }));
+    await assertSucceeds(updateDoc(doc(db, 'products', 'p1'), { status: 'active' }));
+  });
+
+  it('an order for another listing, someone else order, or no order does not count', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'orders', 'o9'), order('pending', { productIds: ['p-other'] }));
+      await setDoc(doc(ctx.firestore(), 'orders', 'o10'), { ...order('pending'), id: 'o10', buyerId: SELLER.id });
+    });
+    const db = member(SHOPPER);
+    await assertFails(updateDoc(doc(db, 'products', 'p1'), { status: 'reserved', reservedOrderId: 'o9' }));
+    await assertFails(updateDoc(doc(db, 'products', 'p1'), { status: 'reserved', reservedOrderId: 'o10' }));
+    await assertFails(updateDoc(doc(db, 'products', 'p1'), { status: 'reserved', reservedOrderId: 'nope' }));
+  });
+});
+
+describe('deals', () => {
+  const deal = (orderId, buyerId = SHOPPER.id) => ({
+    key: orderId, value: { buyerId, sellerId: SELLER.id, completedAt: 'now' },
+  });
+
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      for (const [id, status] of [['done', 'completed'], ['open', 'pending']]) {
+        await setDoc(doc(db, 'orders', id), {
+          id, buyerId: SHOPPER.id, sellerId: SELLER.id, status, _readers: [SHOPPER.uid, SELLER.uid],
+        });
+      }
+    });
+  });
+
+  it('a party to a completed order records it once; everyone reads deals', async () => {
+    await assertSucceeds(setDoc(doc(member(SHOPPER), 'deals', 'done'), deal('done')));
+    await assertFails(setDoc(doc(member(SELLER), 'deals', 'done'), deal('done')));
+    await assertSucceeds(getDocs(collection(guest(), 'deals')));
+  });
+
+  it('no deal for a pending order, a stranger, a wrong party or a missing order', async () => {
+    await assertFails(setDoc(doc(member(SHOPPER), 'deals', 'open'), deal('open')));
+    await assertFails(setDoc(doc(member(STRANGER), 'deals', 'done'), deal('done')));
+    await assertFails(setDoc(doc(member(SHOPPER), 'deals', 'done'), deal('done', STRANGER.id)));
+    await assertFails(setDoc(doc(member(SHOPPER), 'deals', 'ghost'), deal('ghost')));
+    await assertFails(setDoc(doc(member(SHOPPER), 'deals', 'x'), deal('done')));
   });
 });
 
@@ -233,12 +317,61 @@ describe('private records', () => {
     );
   });
 
-  it('members notify each other but only the recipient reads', async () => {
-    await assertSucceeds(
-      setDoc(doc(member(BUYER), 'notifications', 'n2'), { id: 'n2', userId: SELLER.id, _readers: [SELLER.uid] }),
-    );
+  it('only the recipient reads or marks a notification', async () => {
     await assertFails(getDoc(doc(member(BUYER), 'notifications', 'n1')));
     await assertSucceeds(updateDoc(doc(member(SELLER), 'notifications', 'n1'), { readAt: 'now' }));
+  });
+
+  describe('sending notifications', () => {
+    beforeEach(async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        const db = ctx.firestore();
+        await setDoc(doc(db, 'orders', 'o9'), {
+          id: 'o9', buyerId: SHOPPER.id, sellerId: SELLER.id, status: 'pending',
+          _readers: [SHOPPER.uid, SELLER.uid],
+        });
+        await setDoc(doc(db, 'conversations', 'c9'), {
+          id: 'c9', buyerId: SHOPPER.id, sellerId: SELLER.id, _readers: [SHOPPER.uid, SELLER.uid],
+        });
+        await setDoc(doc(db, 'products', 'p9'), { id: 'p9', sellerId: SHOPPER.id, status: 'active' });
+      });
+    });
+    const note = (extra) => ({
+      id: 'n9', userId: SELLER.id, senderId: SHOPPER.id, readAt: null,
+      _readers: [SELLER.uid], title: 't', body: 'b', ...extra,
+    });
+    // A fresh document each time: a second write to one ID is an update.
+    let sent = 0;
+    const send = (data, who = SHOPPER) => {
+      const id = `n9-${sent++}`;
+      return setDoc(doc(member(who), 'notifications', id), { ...data, id });
+    };
+    const aboutOrder = (extra = {}) =>
+      note({ type: 'orderStatusChanged', refType: 'order', refId: 'o9', ...extra });
+
+    it('about a shared order, a shared chat or the sender own new listing', async () => {
+      await assertSucceeds(send(aboutOrder()));
+      await assertSucceeds(send(note({ type: 'newMessage', refType: 'chat', refId: 'c9' })));
+      await assertSucceeds(send(note({ type: 'meetupProposed', refType: 'chat', refId: 'c9' })));
+      await assertSucceeds(send(note({ type: 'newListingNearby', refType: 'product', refId: 'p9' })));
+    });
+
+    it('not unsigned, signed as someone else, or about nothing shared', async () => {
+      const { senderId, ...unsigned } = aboutOrder();
+      await assertFails(send(unsigned));
+      await assertFails(send(aboutOrder({ senderId: SELLER.id })));
+      await assertFails(send(aboutOrder(), STRANGER));
+      await assertFails(send(note({ type: 'newMessage', refType: 'chat', refId: 'missing' })));
+      await assertFails(send(note({ type: 'newListingNearby', refType: 'product', refId: 'p1' })));
+    });
+
+    it('not report or system notices, not pre-read, not readable by the sender', async () => {
+      await assertFails(send(note({ type: 'system', refType: null, refId: null })));
+      await assertFails(send(note({ type: 'reportUpdated', refType: 'report', refId: 'r1' })));
+      await assertFails(send(aboutOrder({ readAt: 'now' })));
+      await assertFails(send(aboutOrder({ _readers: [SELLER.uid, SHOPPER.uid] })));
+      await assertSucceeds(send(note({ type: 'system', refType: null, refId: null, senderId: null }), ADMIN));
+    });
   });
 
   it('reports: the reported user cannot see them, only admins resolve', async () => {

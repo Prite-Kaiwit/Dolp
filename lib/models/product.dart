@@ -57,6 +57,10 @@ class ProductModel {
   final double sellerRating;
   final int sellerReviewCount;
   final ListingStatus status;
+
+  /// The order that reserved this listing. A buyer may only reserve, sell or
+  /// release someone else's listing through this order (Firestore rules).
+  final String? reservedOrderId;
   final DateTime createdAt;
   final int viewCount;
   final int favoriteCount;
@@ -82,6 +86,7 @@ class ProductModel {
     this.sellerRating = 4.8,
     this.sellerReviewCount = 12,
     this.status = ListingStatus.active,
+    this.reservedOrderId,
     DateTime? createdAt,
     this.viewCount = 45,
     this.favoriteCount = 6,
@@ -108,6 +113,8 @@ class ProductModel {
     'sellerRating': sellerRating,
     'sellerReviewCount': sellerReviewCount,
     'status': status.name,
+    // Left out until set, so listings never reserved keep their stored form.
+    if (reservedOrderId != null) 'reservedOrderId': reservedOrderId,
     'createdAt': createdAt.toUtc().toIso8601String(),
     'viewCount': viewCount,
     'favoriteCount': favoriteCount,
@@ -144,6 +151,9 @@ class ProductModel {
       json['status'],
       ListingStatus.active,
     ),
+    reservedOrderId: json['reservedOrderId'] is String
+        ? json['reservedOrderId'] as String
+        : null,
     createdAt: jsonDateTime(json['createdAt']),
     viewCount: jsonInt(json['viewCount']),
     favoriteCount: jsonInt(json['favoriteCount']),
@@ -170,6 +180,7 @@ class ProductModel {
     double? sellerRating,
     int? sellerReviewCount,
     ListingStatus? status,
+    String? reservedOrderId,
     DateTime? createdAt,
     int? viewCount,
     int? favoriteCount,
@@ -195,6 +206,7 @@ class ProductModel {
       sellerRating: sellerRating ?? this.sellerRating,
       sellerReviewCount: sellerReviewCount ?? this.sellerReviewCount,
       status: status ?? this.status,
+      reservedOrderId: reservedOrderId ?? this.reservedOrderId,
       createdAt: createdAt ?? this.createdAt,
       viewCount: viewCount ?? this.viewCount,
       favoriteCount: favoriteCount ?? this.favoriteCount,
