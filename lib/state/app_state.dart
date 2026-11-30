@@ -28,6 +28,7 @@ import '../utils/distance.dart';
 import '../utils/shop_validation.dart';
 import '../models/shop_profile.dart';
 import '../utils/json_helpers.dart';
+import '../auth/google_auth_service.dart';
 import '../auth/phone_auth_service.dart';
 import '../persistence/firestore_persistence_store.dart';
 import '../persistence/in_memory_persistence_store.dart';
@@ -95,6 +96,16 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
     _configuredStore = store;
   }
+
+  static GoogleAuthService? _configuredGoogleAuth;
+  static final _localGoogleAuth = LocalGoogleAuthService();
+
+  static void configureGoogleAuth(GoogleAuthService service) {
+    _configuredGoogleAuth = service;
+  }
+
+  /// Google sign-in, linked to the member's phone account.
+  GoogleAuthService get googleAuth => _configuredGoogleAuth ?? _localGoogleAuth;
 
   static void configurePhoneAuth(PhoneAuthService service) {
     if (_instance != null) {

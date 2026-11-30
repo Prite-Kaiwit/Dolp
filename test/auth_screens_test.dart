@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:moor_market/auth/google_auth_service.dart';
 import 'package:moor_market/models/geo_location.dart';
 import 'package:moor_market/models/shop_profile.dart';
 import 'package:moor_market/models/user.dart';
+import 'package:moor_market/screens/auth/google_phone_screen.dart';
 import 'package:moor_market/screens/auth/login_screen.dart';
 import 'package:moor_market/screens/auth/phone_otp_screen.dart';
 import 'package:moor_market/screens/auth/shop_setup_screen.dart';
@@ -52,16 +54,87 @@ void main() {
     expect(find.byType(PhoneOtpScreen), findsNothing);
   });
 
-  testWidgets('social sign-in buttons say they are not available yet', (
-    tester,
-  ) async {
+  testWidgets('login offers Google as the only other sign-in', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
-    final line = find.bySemanticsLabel('เข้าสู่ระบบด้วย LINE');
-    await tester.ensureVisible(line);
-    await tester.tap(line);
-    await tester.pump();
+    expect(find.text('เข้าสู่ระบบด้วย Google'), findsOneWidget);
+    for (final provider in ['Facebook', 'Apple', 'LINE']) {
+      expect(find.bySemanticsLabel('เข้าสู่ระบบด้วย $provider'), findsNothing);
+      expect(find.textContaining(provider), findsNothing);
+    }
+  });
 
-    expect(find.textContaining('LINE จะเปิดให้ใช้เร็วๆ นี้'), findsOneWidget);
+  group('first Google sign-in', () {
+    final appState = AppState();
+    late UserModel original;
+    late LocalGoogleAuthService google;
+    setUp(() {
+      original = appState.currentUser;
+      google = LocalGoogleAuthService(
+        account: const GoogleAccount(
+          email: 'somchai@gmail.com',
+          name: 'สมชาย Google',
+        ),
+      );
+      AppState.configureGoogleAuth(google);
+    });
+    tearDown(() {
+      appState.currentUser = original;
+      AppState.configureGoogleAuth(LocalGoogleAuthService());
+    });
+
+    Future<void> enterOtp(WidgetTester tester) async {
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 6; i++) {
+        await tester.enterText(find.byType(TextField).at(i), '123456'[i]);
+      }
+      await tester.tap(find.byType(ElevatedButton));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    Future<void> pickGoogleAndPhone(WidgetTester tester, String phone) async {
+      await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+      await tester.tap(find.text('เข้าสู่ระบบด้วย Google'));
+      await tester.pumpAndSettle();
+      expect(find.byType(GooglePhoneScreen), findsOneWidget);
+      expect(find.text('somchai@gmail.com'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), phone);
+      await tester.tap(find.text('ขอรหัส OTP'));
+      await enterOtp(tester);
+    }
+
+    testWidgets('links Google to the phone account that already exists', (
+      tester,
+    ) async {
+      await pickGoogleAndPhone(tester, '0800000001');
+
+      expect(appState.isLoggedIn, isTrue);
+      expect(appState.currentUser.phone, '0800000001');
+      expect(google.linkedEmail, 'somchai@gmail.com');
+      expect(find.byType(SignUpScreen), findsNothing);
+    });
+
+    testWidgets('a new phone registers with the Google name, no second OTP', (
+      tester,
+    ) async {
+      await pickGoogleAndPhone(tester, '0897650001');
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SignUpScreen), findsOneWidget);
+      expect(find.text('สมชาย Google'), findsOneWidget);
+      expect(find.text('ยืนยันเบอร์แล้ว'), findsOneWidget);
+      await tester.ensureVisible(find.byType(Checkbox));
+      await tester.tap(find.byType(Checkbox));
+      await tester.pump();
+      final register = find.widgetWithText(ElevatedButton, 'ลงทะเบียน');
+      await tester.ensureVisible(register);
+      await tester.tap(register);
+      await tester.pump();
+
+      expect(appState.currentUser.phone, '0897650001');
+      expect(appState.currentUser.name, 'สมชาย Google');
+      expect(google.linkedEmail, 'somchai@gmail.com');
+    });
   });
 
   testWidgets('OTP screen rejects an incorrect code', (tester) async {

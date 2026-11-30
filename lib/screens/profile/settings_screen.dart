@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../auth/phone_auth_service.dart';
 import '../../constants/app_info.dart';
 import '../../models/user.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/google_mark.dart';
 import '../../widgets/safety_tips_sheet.dart';
 import '../auth/location_permission_screen.dart';
 import '../auth/login_screen.dart';
@@ -64,6 +66,16 @@ class SettingsScreen extends StatelessWidget {
                   onTap: () =>
                       open(const LocationPermissionScreen(editing: true)),
                 ),
+                const _SectionHeader('การเข้าสู่ระบบ'),
+                ListTile(
+                  leading: const Icon(Icons.phone_outlined),
+                  title: const Text('เบอร์โทรศัพท์'),
+                  trailing: Text(
+                    user.phone,
+                    style: const TextStyle(color: AppColors.graySecondary),
+                  ),
+                ),
+                const _GoogleLinkTile(),
                 const _SectionHeader('การแจ้งเตือน'),
                 ListTile(
                   leading: const Icon(Icons.notifications_active_outlined),
@@ -149,6 +161,69 @@ class _SectionHeader extends StatelessWidget {
           color: AppColors.graySecondary,
         ),
       ),
+    );
+  }
+}
+
+/// Shows whether Google is linked to this phone account, and links it.
+class _GoogleLinkTile extends StatefulWidget {
+  const _GoogleLinkTile();
+
+  @override
+  State<_GoogleLinkTile> createState() => _GoogleLinkTileState();
+}
+
+class _GoogleLinkTileState extends State<_GoogleLinkTile> {
+  bool _busy = false;
+
+  Future<void> _link() async {
+    setState(() => _busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final linked = await AppState().googleAuth.linkCurrentUser();
+      if (linked) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('เชื่อม Google แล้ว')),
+        );
+      }
+    } on PhoneAuthFailure catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(error.message)));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = AppState().googleAuth.linkedEmail;
+    final linked = email != null;
+    return ListTile(
+      key: const ValueKey('settings-google'),
+      leading: const SizedBox(
+        width: 24,
+        child: Center(child: GoogleMark(size: 20)),
+      ),
+      title: const Text('Google'),
+      subtitle: Text(
+        linked
+            ? (email.isEmpty ? 'เข้าสู่ระบบด้วย Google ได้' : email)
+            : 'เชื่อมไว้เพื่อเข้าสู่ระบบโดยไม่ต้องรอ OTP',
+      ),
+      trailing: _busy
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            )
+          : linked
+          ? const Text(
+              'เชื่อมแล้ว',
+              style: TextStyle(
+                color: AppColors.success,
+                fontWeight: FontWeight.w600,
+              ),
+            )
+          : TextButton(onPressed: _link, child: const Text('เชื่อม')),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'auth/google_auth_service.dart';
 import 'auth/phone_auth_service.dart';
 import 'firebase_options.dart';
 import 'persistence/firestore_persistence_store.dart';
@@ -32,6 +33,7 @@ Future<PersistenceStore> _createStore() async {
     final auth = FirebaseAuth.instance;
     if (auth.currentUser == null) await auth.signInAnonymously();
     AppState.configurePhoneAuth(FirebasePhoneAuthService(auth));
+    AppState.configureGoogleAuth(FirebaseGoogleAuthService(auth));
     return FirestorePersistenceStore(
       firestore: FirebaseFirestore.instance,
       local: local,

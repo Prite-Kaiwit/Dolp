@@ -1,13 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../models/shop_profile.dart';
 import '../../models/user.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import 'auth_navigation.dart';
 import 'phone_otp_screen.dart';
 import 'shop_setup_screen.dart';
 
+/// Registers a new member. With [verifiedPhone] set (first Google sign-in
+/// with a phone that has no account) the phone is already confirmed by OTP,
+/// so the account is created without asking for another code.
 class SignUpScreen extends StatefulWidget {
-  const SignUpScreen({super.key});
+  final String? verifiedPhone;
+  final String authUid;
+  final String? initialName;
+  final String? photoUrl;
+
+  const SignUpScreen({
+    super.key,
+    this.verifiedPhone,
+    this.authUid = '',
+    this.initialName,
+    this.photoUrl,
+  });
+
+  bool get phoneVerified => verifiedPhone != null;
 
   @override
   State<SignUpScreen> createState() => _SignUpScreenState();
@@ -19,6 +37,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _phoneController = TextEditingController();
   bool _agreedToTerms = false;
   AccountType _accountType = AccountType.person;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController.text = widget.initialName?.trim() ?? '';
+    _phoneController.text = widget.verifiedPhone ?? '';
+  }
 
   bool get _formIsValid {
     final phone = _phoneController.text.trim();
@@ -35,9 +60,37 @@ class _SignUpScreenState extends State<SignUpScreen> {
     super.dispose();
   }
 
+  /// Creates the account for the already verified phone.
+  void _registerVerified({ShopProfile? shop}) {
+    final state = AppState();
+    final registered = state.registerVerifiedPhone(
+      name: _nameController.text.trim(),
+      phone: widget.verifiedPhone!,
+      authUid: widget.authUid,
+      accountType: _accountType,
+      shop: shop,
+    );
+    if (!registered) {
+      showAuthMessage(context, 'เบอร์โทรนี้มีบัญชีแล้ว กรุณาเข้าสู่ระบบ');
+      return;
+    }
+    final photo = widget.photoUrl;
+    if (photo != null && photo.isNotEmpty) {
+      state.updateCurrentUserProfile(
+        name: state.currentUser.name,
+        avatarUrl: photo,
+      );
+    }
+    openHomeAfterSignIn(context);
+  }
+
   void _continue() {
     final name = _nameController.text.trim();
     final phone = _phoneController.text.trim();
+    if (_accountType == AccountType.person && widget.phoneVerified) {
+      _registerVerified();
+      return;
+    }
     if (_accountType == AccountType.person) {
       Navigator.push(
         context,
@@ -52,17 +105,19 @@ class _SignUpScreenState extends State<SignUpScreen> {
       MaterialPageRoute(
         builder: (setupContext) => ShopSetupScreen(
           mode: ShopSetupMode.register,
-          onSubmitted: (profile) => Navigator.push(
-            setupContext,
-            MaterialPageRoute(
-              builder: (_) => PhoneOtpScreen(
-                name: name,
-                phone: phone,
-                accountType: AccountType.shop,
-                shop: profile,
-              ),
-            ),
-          ),
+          onSubmitted: (profile) => widget.phoneVerified
+              ? _registerVerified(shop: profile)
+              : Navigator.push(
+                  setupContext,
+                  MaterialPageRoute(
+                    builder: (_) => PhoneOtpScreen(
+                      name: name,
+                      phone: phone,
+                      accountType: AccountType.shop,
+                      shop: profile,
+                    ),
+                  ),
+                ),
         ),
       ),
     );
@@ -164,18 +219,26 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 const SizedBox(height: 6),
                 TextFormField(
                   controller: _phoneController,
+                  readOnly: widget.phoneVerified,
                   keyboardType: TextInputType.phone,
                   maxLength: 10,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                   autovalidateMode: AutovalidateMode.onUserInteraction,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: '08XXXXXXXX',
                     counterText: '',
-                    prefixIcon: Icon(
+                    prefixIcon: const Icon(
                       Icons.phone_outlined,
                       color: AppColors.oceanBlue,
                     ),
+                    suffixIcon: widget.phoneVerified
+                        ? const Icon(
+                            Icons.verified_rounded,
+                            color: AppColors.success,
+                          )
+                        : null,
+                    helperText: widget.phoneVerified ? 'ยืนยันเบอร์แล้ว' : null,
                   ),
                   validator: (value) {
                     final phone = value?.trim() ?? '';
@@ -228,6 +291,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     child: Text(
                       _accountType == AccountType.shop
                           ? 'ถัดไป: ตั้งค่าร้าน'
+                          : widget.phoneVerified
+                          ? 'ลงทะเบียน'
                           : 'ลงทะเบียนและรับรหัส OTP',
                       style: const TextStyle(
                         fontSize: 15,

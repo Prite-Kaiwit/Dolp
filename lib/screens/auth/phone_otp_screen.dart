@@ -1,20 +1,24 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../auth/google_auth_service.dart';
 import '../../auth/phone_auth_service.dart';
 import '../../models/shop_profile.dart';
 import '../../models/user.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
-import '../main_navigation_screen.dart';
-import 'location_permission_screen.dart';
+import 'auth_navigation.dart';
+import 'sign_up_screen.dart';
 
 /// Sends an SMS code to [phone] and checks it. With [name] set this
 /// registers a new account; without it, it signs in to an existing one.
+/// With [google] set, the Google account picked on the login screen is
+/// linked to this phone, and a phone without an account goes to sign-up.
 class PhoneOtpScreen extends StatefulWidget {
   final String phone;
   final String? name;
   final AccountType accountType;
   final ShopProfile? shop;
+  final GoogleAccount? google;
 
   const PhoneOtpScreen({
     super.key,
@@ -22,6 +26,7 @@ class PhoneOtpScreen extends StatefulWidget {
     this.name,
     this.accountType = AccountType.person,
     this.shop,
+    this.google,
   });
 
   bool get isRegistration => name != null;
@@ -151,7 +156,32 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
         return;
       }
     } else {
+      final google = widget.google;
+      if (google != null) {
+        try {
+          await state.googleAuth.linkPending();
+        } on PhoneAuthFailure catch (error) {
+          // The phone is verified, so sign in anyway and say why Google
+          // was not linked.
+          if (mounted) showAuthMessage(context, error.message);
+        }
+        if (!mounted) return;
+      }
       final result = state.signInVerifiedPhone(widget.phone, authUid: authUid);
+      if (result == PhoneSignInResult.needsRegistration && google != null) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SignUpScreen(
+              verifiedPhone: widget.phone,
+              authUid: authUid,
+              initialName: google.name,
+              photoUrl: google.photoUrl,
+            ),
+          ),
+        );
+        return;
+      }
       if (result != PhoneSignInResult.signedIn) {
         setState(() {
           _verifying = false;
@@ -161,16 +191,7 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
       }
     }
 
-    final user = state.currentUser;
-    final nextScreen =
-        user.homeLat == null || user.homeLng == null || user.homeLabel.isEmpty
-        ? const LocationPermissionScreen()
-        : const MainNavigationScreen();
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => nextScreen),
-      (route) => false,
-    );
+    openHomeAfterSignIn(context);
   }
 
   @override

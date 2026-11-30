@@ -12,7 +12,20 @@
           "package_name": "com.example.moor_market"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "239870805025-f70o85794nunr3pqdqptmb49qu3dohmf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.moor_market",
+            "certificate_hash": "b80ccc9ef8da018f4e588a4bb439978e64120b18"
+          }
+        },
+        {
+          "client_id": "239870805025-hp8j3l5m8lue1qu0gvvk0g36obutbd3s.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDQkCbOT4bLZfOmLxfj33TtJCAsb2lX8qw"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "239870805025-hp8j3l5m8lue1qu0gvvk0g36obutbd3s.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

@@ -35,6 +35,21 @@ or submit a report.
   (needs the Identity Platform upgrade). Without it every request, test
   numbers included, fails with `operation-not-allowed`.
 
+## Firebase setup Google sign-in needs
+
+- Authentication > Sign-in method: **Google** enabled.
+- Project settings > Your apps > Android app `com.example.moor_market`:
+  the SHA-1 of the key the APK is signed with. Debug and release builds
+  are both signed with the debug key,
+  `B8:0C:CC:9E:F8:DA:01:8F:4E:58:8A:4B:B4:39:97:8E:64:12:0B:18`.
+- `android/app/google-services.json` downloaded again after both steps,
+  so its `oauth_client` list is not empty. The app reads the web client ID
+  from it; without it the Google button fails with a sign-in error.
+
+A Google account is only a second way into a phone account. On first use
+the app asks for the phone and its OTP, then links Google to that phone's
+Firebase user, so Firestore rules see the same user ID and phone either way.
+
 ## Test cautions
 
 - Test numbers are intentionally predictable; remove them before real use.
