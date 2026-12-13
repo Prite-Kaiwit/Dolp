@@ -126,6 +126,8 @@ void main() {
         {'id': 'buyer', 'authUid': 'uid-b', 'rating': 4.5, 'reviewCount': 2},
         {'id': 'seller', 'authUid': 'uid-s'},
         {'id': 'seed', 'authUid': ''},
+        {'id': 'stranger', 'authUid': 'uid-x'},
+        {'id': 'accomplice', 'authUid': 'uid-a'},
       ],
       'products': [
         {'id': 'p1', 'sellerId': 'seller', 'sellerRating': 5.0},
@@ -140,6 +142,15 @@ void main() {
           'productId': 'p1',
           'proposerId': 'buyer',
           'responderId': 'seller',
+          'status': 'accepted',
+        },
+        {
+          // Staged between a stranger and an accomplice about p1: not agreed
+          // by p1's seller, so it must not open p1's exact address.
+          'id': 'm2',
+          'productId': 'p1',
+          'proposerId': 'stranger',
+          'responderId': 'accomplice',
           'status': 'accepted',
         },
       ],

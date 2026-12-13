@@ -376,7 +376,9 @@ extension AppStateOrders on AppState {
         : order.buyerId;
     reviews.add(
       ReviewModel(
-        id: 'review_${DateTime.now().microsecondsSinceEpoch}',
+        // One ID per order and reviewer: firestore.rules accepts only this
+        // ID, so a second review of the same order is refused.
+        id: 'review_${orderId}_${currentUser.id}',
         orderId: orderId,
         reviewerId: currentUser.id,
         revieweeId: revieweeId,

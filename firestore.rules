@@ -64,6 +64,19 @@ service cloud.firestore {
       return getAfter(/databases/$(database)/documents/orders/$(orderId)).data;
     }
 
+    // The Firebase user ID that owns dolp account [userId] once this
+    // request is written; '' for an account no phone has claimed yet.
+    function authUidOf(userId) {
+      return getAfter(/databases/$(database)/documents/users/$(userId)).data.get('authUid', '');
+    }
+
+    // A private record between two accounts must be readable by exactly
+    // their phones: no one is left out and no one else is let in.
+    function readersAre(userA, userB) {
+      return request.resource.data._readers.toSet()
+        == [authUidOf(userA), authUidOf(userB)].toSet().difference(['', null].toSet());
+    }
+
     function isReader() {
       return signedIn() && request.auth.uid in resource.data._readers;
     }
@@ -198,9 +211,24 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // One review per party per completed order, about the other party. The
+    // ID is fixed by order and reviewer, so a second review is an update.
+    function reviewAllowed(reviewId) {
+      let r = request.resource.data;
+      let order = get(/databases/$(database)/documents/orders/$(r.orderId)).data;
+      return actsAs(r.reviewerId)
+        && r.id == reviewId
+        && reviewId == 'review_' + r.orderId + '_' + r.reviewerId
+        && order.status == 'completed'
+        && ((r.reviewerId == order.buyerId && r.revieweeId == order.sellerId)
+            || (r.reviewerId == order.sellerId && r.revieweeId == order.buyerId))
+        && r.rating is int && r.rating >= 1 && r.rating <= 5
+        && r.comment is string && r.comment.size() <= 500;
+    }
+
     match /reviews/{reviewId} {
       allow read: if signedIn();
-      allow create: if actsAs(request.resource.data.reviewerId);
+      allow create: if isAdmin() || reviewAllowed(reviewId);
       allow update, delete: if isAdmin();
     }
 
@@ -222,11 +250,38 @@ service cloud.firestore {
       allow write: if hasPhone();
     }
 
+    // The buyer places an order as pending. Then: only the seller records
+    // the handover, only the buyer confirms receipt (completed), either may
+    // cancel a pending order or dispute a pending or completed one, and only
+    // admins settle a dispute. Who, what and how much never change.
+    function orderCreateAllowed() {
+      let o = request.resource.data;
+      return actsAs(o.buyerId)
+        && o.buyerId != o.sellerId
+        && o.status == 'pending'
+        && readersAre(o.buyerId, o.sellerId);
+    }
+    function orderUpdateAllowed() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return hasPhone() && isReader()
+        && readersAre(before.buyerId, before.sellerId)
+        && !changedKeys().hasAny(['id', 'buyerId', 'sellerId', 'items', 'productIds',
+                                  'totalPrice', 'createdAt'])
+        && (!changedKeys().hasAny(['handedOverAt']) || actsAs(before.sellerId))
+        && (after.status == before.status
+            || (before.status == 'pending' && after.status == 'completed'
+                && actsAs(before.buyerId))
+            || (before.status == 'pending' && after.status == 'cancelled')
+            || (before.status in ['pending', 'completed'] && after.status == 'disputed'
+                && after.get('previousStatus', null) == before.status));
+    }
+
     match /orders/{id} {
       allow read: if privateRead();
-      allow create: if privateCreate();
-      allow update: if privateUpdate();
-      allow delete: if privateDelete();
+      allow create: if isAdmin() || orderCreateAllowed();
+      allow update: if isAdmin() || orderUpdateAllowed();
+      allow delete: if isAdmin();
     }
 
     match /conversations/{id} {
@@ -236,11 +291,41 @@ service cloud.firestore {
       allow delete: if privateDelete();
     }
 
+    // A meetup is proposed in a chat between a listing's seller and a buyer.
+    // Only the responder accepts or declines; either party replaces a
+    // pending proposal when proposing a new one. An accepted meetup lets the
+    // other party read the listing's exact address, so a buyer must not be
+    // able to accept their own proposal or stage one with an accomplice.
+    function meetupCreateAllowed() {
+      let m = request.resource.data;
+      let chat = getAfter(/databases/$(database)/documents/conversations/$(m.conversationId)).data;
+      return actsAs(m.proposerId)
+        && m.proposerId != m.responderId
+        && m.status == 'proposed'
+        && m.get('respondedAt', null) == null
+        && [m.proposerId, m.responderId].toSet() == [chat.buyerId, chat.sellerId].toSet()
+        && m.productId == chat.productId
+        && getAfter(/databases/$(database)/documents/products/$(m.productId)).data.sellerId
+             == chat.sellerId
+        && readersAre(m.proposerId, m.responderId);
+    }
+    function meetupUpdateAllowed() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return hasPhone() && isReader()
+        && readersAre(before.proposerId, before.responderId)
+        && changedKeys().hasOnly(['status', 'respondedAt', '_readers'])
+        && (after.status == before.status
+            || (before.status == 'proposed' && after.status in ['accepted', 'declined']
+                && actsAs(before.responderId))
+            || (before.status == 'proposed' && after.status == 'superseded'));
+    }
+
     match /meetupAgreements/{id} {
       allow read: if privateRead();
-      allow create: if privateCreate();
-      allow update: if privateUpdate();
-      allow delete: if privateDelete();
+      allow create: if isAdmin() || meetupCreateAllowed();
+      allow update: if isAdmin() || meetupUpdateAllowed();
+      allow delete: if isAdmin();
     }
 
     match /privateProductLocations/{id} {

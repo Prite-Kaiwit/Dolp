@@ -670,10 +670,12 @@ class _ReaderIndex {
     for (final meetup in (data['meetupAgreements'] as List? ?? const [])) {
       final map = meetup as Map;
       if (map['status'] != 'accepted') continue;
-      (_acceptedMeetupUsersByProductId['${map['productId']}'] ??= {}).addAll([
-        '${map['proposerId']}',
-        '${map['responderId']}',
-      ]);
+      final productId = '${map['productId']}';
+      final parties = {'${map['proposerId']}', '${map['responderId']}'};
+      // Only a meetup with the listing's own seller opens its exact address;
+      // anything else was not agreed by the seller.
+      if (!parties.contains(_sellerByProductId[productId])) continue;
+      (_acceptedMeetupUsersByProductId[productId] ??= {}).addAll(parties);
     }
   }
 

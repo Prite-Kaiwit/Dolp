@@ -437,6 +437,11 @@ void main() {
         contains('ไปแล้ว'),
       );
       expect(
+        appState.reviews.last.id,
+        'review_${first.id}_${appState.currentUser.id}',
+        reason: 'firestore.rules accepts only this ID',
+      );
+      expect(
         appState.submitReview(
           orderId: second.id,
           rating: 3,

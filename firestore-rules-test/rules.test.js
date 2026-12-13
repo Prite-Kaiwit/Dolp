@@ -304,15 +304,19 @@ describe('private records', () => {
   });
 
   it('readers edit; nobody adds or removes readers to sneak in', async () => {
-    await assertSucceeds(updateDoc(doc(member(SELLER), 'orders', 'o1'), { status: 'completed' }));
-    await assertFails(updateDoc(doc(member(STRANGER), 'orders', 'o1'), { status: 'cancelled' }));
+    // o1's buyer has not claimed their profile, so only the seller reads it.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'orders', 'o1'), { _readers: [SELLER.uid] });
+    });
+    await assertSucceeds(updateDoc(doc(member(SELLER), 'orders', 'o1'), { status: 'cancelled' }));
+    await assertFails(updateDoc(doc(member(STRANGER), 'orders', 'o1'), { status: 'disputed' }));
     await assertFails(
-      updateDoc(doc(member(SELLER), 'orders', 'o1'), { _readers: [BUYER.uid] }),
+      updateDoc(doc(member(SELLER), 'orders', 'o1'), { _readers: [SELLER.uid, STRANGER.uid] }),
     );
     await assertFails(
       setDoc(doc(member(STRANGER), 'orders', 'o2'), { id: 'o2', _readers: [SELLER.uid] }),
     );
-    await assertSucceeds(
+    await assertFails(
       setDoc(doc(member(STRANGER), 'orders', 'o2'), { id: 'o2', _readers: [STRANGER.uid, SELLER.uid] }),
     );
   });
@@ -393,6 +397,161 @@ describe('private records', () => {
     await assertSucceeds(
       setDoc(doc(member(ADMIN), 'suspendedUserReasons', SELLER.id), { key: SELLER.id, value: 'x', _readers: [SELLER.uid] }),
     );
+  });
+});
+
+describe('reviews', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      for (const [id, status] of [['done', 'completed'], ['open', 'pending']]) {
+        await setDoc(doc(db, 'orders', id), {
+          id, buyerId: SHOPPER.id, sellerId: SELLER.id, status, _readers: [SHOPPER.uid, SELLER.uid],
+        });
+      }
+    });
+  });
+  const review = (orderId, reviewer, reviewee, extra = {}) => ({
+    id: `review_${orderId}_${reviewer.id}`, orderId, reviewerId: reviewer.id,
+    revieweeId: reviewee.id, rating: 5, tags: [], comment: 'ok', createdAt: 'now', ...extra,
+  });
+  const post = (who, data) => setDoc(doc(member(who), 'reviews', data.id), data);
+
+  it('each party reviews the other once after a completed order', async () => {
+    await assertSucceeds(post(SHOPPER, review('done', SHOPPER, SELLER)));
+    await assertFails(post(SHOPPER, review('done', SHOPPER, SELLER, { rating: 1 })));
+    await assertSucceeds(post(SELLER, review('done', SELLER, SHOPPER, { rating: 3 })));
+  });
+
+  it('no review without a completed order between the two', async () => {
+    await assertFails(post(SHOPPER, review('open', SHOPPER, SELLER)));
+    await assertFails(post(SHOPPER, review('ghost', SHOPPER, SELLER)));
+    await assertFails(post(STRANGER, review('done', STRANGER, SELLER)));
+    await assertFails(post(SHOPPER, review('done', SHOPPER, SHOPPER)));
+    await assertFails(post(SHOPPER, review('done', SHOPPER, STRANGER)));
+  });
+
+  it('rating 1–5, short comment, ID fixed by order and reviewer', async () => {
+    for (const rating of [0, 6, 4.5, '5']) {
+      await assertFails(post(SHOPPER, review('done', SHOPPER, SELLER, { rating })));
+    }
+    await assertFails(post(SHOPPER, review('done', SHOPPER, SELLER, { comment: 'x'.repeat(501) })));
+    await assertFails(post(SHOPPER, review('done', SHOPPER, SELLER, { id: 'review_123' })));
+  });
+});
+
+describe('orders', () => {
+  const order = (extra = {}) => ({
+    id: 'o9', buyerId: SHOPPER.id, sellerId: SELLER.id, status: 'pending',
+    productIds: ['p1'], items: [{ productId: 'p1', price: 100 }], totalPrice: 100,
+    _readers: [SHOPPER.uid, SELLER.uid], ...extra,
+  });
+  const seed = (extra) => env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'orders', 'o9'), order(extra));
+  });
+  const change = (who, data) => updateDoc(doc(member(who), 'orders', 'o9'), data);
+
+  it('the buyer places a pending order that both parties can read', async () => {
+    const place = (data, who = SHOPPER) => setDoc(doc(member(who), 'orders', 'o9'), data);
+    await assertFails(place(order({ status: 'completed' })));
+    await assertFails(place(order({ _readers: [SHOPPER.uid] })));
+    await assertFails(place(order({ _readers: [SHOPPER.uid, SELLER.uid, STRANGER.uid] })));
+    await assertFails(place(order(), STRANGER));
+    await assertFails(place(order({ sellerId: SHOPPER.id, _readers: [SHOPPER.uid] })));
+    await assertSucceeds(place(order({ _readers: [SELLER.uid, SHOPPER.uid] })));
+  });
+
+  it('only the seller hands over; only the buyer confirms receipt', async () => {
+    await seed();
+    await assertFails(change(SHOPPER, { handedOverAt: 'now' }));
+    await assertSucceeds(change(SELLER, { handedOverAt: 'now' }));
+    await assertFails(change(SELLER, { status: 'completed' }));
+    await assertSucceeds(change(SHOPPER, { status: 'completed', completedAt: 'now' }));
+  });
+
+  it('parties cannot rewrite who, what or how much', async () => {
+    await seed();
+    await assertFails(change(SHOPPER, { totalPrice: 1 }));
+    await assertFails(change(SHOPPER, { items: [] }));
+    await assertFails(change(SHOPPER, { productIds: ['p2'] }));
+    await assertFails(change(SELLER, { buyerId: STRANGER.id }));
+  });
+
+  it('finished orders stay finished; disputes are closed by admins', async () => {
+    await seed({ status: 'cancelled' });
+    await assertFails(change(SHOPPER, { status: 'completed' }));
+    await seed({ status: 'completed' });
+    await assertFails(change(SHOPPER, { status: 'pending' }));
+    await assertFails(change(SELLER, { status: 'disputed', previousStatus: 'pending' }));
+    await assertSucceeds(change(SELLER, { status: 'disputed', previousStatus: 'completed' }));
+    await assertFails(change(SHOPPER, { status: 'completed', previousStatus: null }));
+    await assertSucceeds(change(ADMIN, { status: 'cancelled', previousStatus: null }));
+  });
+
+  it('only admins delete orders', async () => {
+    await seed();
+    await assertFails(deleteDoc(doc(member(SHOPPER), 'orders', 'o9')));
+    await assertSucceeds(deleteDoc(doc(member(ADMIN), 'orders', 'o9')));
+  });
+});
+
+describe('meetup agreements', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'conversations', 'c9'), {
+        id: 'c9', buyerId: SHOPPER.id, sellerId: SELLER.id, productId: 'p1',
+        _readers: [SHOPPER.uid, SELLER.uid],
+      });
+      // A chat the stranger set up with an accomplice about the seller's listing.
+      await setDoc(doc(db, 'users', STRANGER.id), {
+        id: STRANGER.id, authUid: STRANGER.uid, role: 'member', isSuspended: false,
+      });
+      await setDoc(doc(db, 'conversations', 'cx'), {
+        id: 'cx', buyerId: STRANGER.id, sellerId: SHOPPER.id, productId: 'p1',
+        _readers: [STRANGER.uid, SHOPPER.uid],
+      });
+    });
+  });
+  const meetup = (extra = {}) => ({
+    id: 'm9', conversationId: 'c9', productId: 'p1', proposerId: SHOPPER.id,
+    responderId: SELLER.id, pickupType: 'sellerHome', status: 'proposed', respondedAt: null,
+    _readers: [SHOPPER.uid, SELLER.uid], ...extra,
+  });
+  const propose = (who, data) => setDoc(doc(member(who), 'meetupAgreements', data.id), data);
+  const seed = (extra) => env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'meetupAgreements', 'm9'), meetup(extra));
+  });
+  const respond = (who, data) => updateDoc(doc(member(who), 'meetupAgreements', 'm9'), data);
+
+  it('a party proposes; it starts as a proposal between the chat parties', async () => {
+    await assertFails(propose(SHOPPER, meetup({ status: 'accepted' })));
+    await assertFails(propose(SHOPPER, meetup({ proposerId: SELLER.id, responderId: SHOPPER.id })));
+    await assertFails(propose(SHOPPER, meetup({ productId: 'p2' })));
+    await assertFails(propose(SHOPPER, meetup({ _readers: [SHOPPER.uid] })));
+    await assertSucceeds(propose(SHOPPER, meetup()));
+  });
+
+  it('only the responder accepts or declines', async () => {
+    await seed();
+    await assertFails(respond(SHOPPER, { status: 'accepted', respondedAt: 'now' }));
+    await assertFails(respond(SELLER, { status: 'accepted', placeLabel: 'elsewhere' }));
+    await assertSucceeds(respond(SELLER, { status: 'accepted', respondedAt: 'now' }));
+    await assertFails(respond(SELLER, { status: 'declined' }));
+  });
+
+  it('either party replaces a pending proposal with a new one', async () => {
+    await seed();
+    await assertSucceeds(respond(SHOPPER, { status: 'superseded', respondedAt: 'now' }));
+    await seed({ status: 'accepted' });
+    await assertFails(respond(SHOPPER, { status: 'superseded' }));
+  });
+
+  it('no meetup about someone else listing from a staged chat', async () => {
+    await assertFails(propose(STRANGER, meetup({
+      id: 'mx', conversationId: 'cx', proposerId: STRANGER.id, responderId: SHOPPER.id,
+      _readers: [STRANGER.uid, SHOPPER.uid],
+    })));
   });
 });
 
