@@ -121,11 +121,11 @@ the phone, so it adds no separate account record.
 | `phoneAccounts` | phone, ID `+66…`: `userId`, `phoneE164`, `phone`, `homeLat`, `homeLng`, `homeLabel` | that phone; admins | that phone, for its own account; admins |
 | `products` | listing (`ProductModel` without seller rating) | anyone signed in | the seller; a buyer only to move status through their own order; admins |
 | `privateProductLocations` | listing: exact address and coordinates | `_readers` (seller, and both sides of an accepted meetup) | `_readers`; admins |
-| `reservedListingPreviousStatus` | reserved listing: status to restore | anyone signed in | members |
+| `reservedListingPreviousStatus` | reserved listing: status to restore | anyone signed in | the seller; the buyer whose order reserved it may only create `active` and delete it; admins |
 | `orders` | `OrderModel` | `_readers` (buyer, seller) | buyer creates as `pending`; seller records handover; buyer completes; either cancels a pending or disputes a pending/completed order; buyer, seller, items and total never change; admins settle disputes and delete |
 | `deals` | completed order, ID = order ID | anyone signed in | buyer or seller, once, after completion; delete by admins |
 | `reviews` | `ReviewModel`, ID `review_<orderId>_<reviewerId>` | anyone signed in | buyer or seller of a completed order, about the other party, once, rating 1–5, comment ≤ 500; admins edit/delete |
-| `conversations` | `ChatConversation` with its messages | `_readers` (buyer, seller) | `_readers`; admins |
+| `conversations` | `ChatConversation` with its messages | `_readers` (buyer, seller) | a party starts it; parties only add messages at the end (plus the one-time safety tip first), never edit or remove them; parties and listing fixed; admins delete |
 | `meetupAgreements` | `MeetupAgreement` | `_readers` (proposer, responder) | a chat party proposes (about that chat's listing, with its seller); only the responder accepts or declines; either replaces a pending proposal; admins delete |
 | `notifications` | `AppNotification` | `_readers` (recipient) | sender about a shared chat, order or own new listing; admins |
 | `areaAlertSubscriptions` | user's alert area | members (needed to send area alerts) | `_readers` (owner); admins |
@@ -134,15 +134,15 @@ the phone, so it adds no separate account record.
 | `safetyTipsAcknowledgedBy` | user who dismissed the safety tips | `_readers` | `_readers`; admins |
 | `suspendedUserReasons` | suspended user: reason | `_readers` (that user); admins | admins |
 | `pickupPoints` | suggested public meetup spot | anyone signed in | admins |
-| `images` | image bytes (`data` as a Blob, `size`), ID = media key | anyone signed in | members create; admins edit/delete |
+| `images` | image bytes (`data` as a Blob, `size`), ID = media key (SHA-256 of the bytes) | anyone signed in, one by key; listing the collection is refused | members create; admins edit/delete |
 | `admins` | admin phone, ID `+66…` | that phone | Firebase console only |
 | `summaryReaders` | Auth user ID allowed read-only access for the daily summary job | that user | Firebase console only |
 
 Notes:
 
 - `_readers` is a list of Firebase Auth user IDs, worked out on each save from
-  the app user IDs a record names (via `users.authUid`). For orders and
-  meetups the rules check it is exactly the two parties' Auth IDs. An
+  the app user IDs a record names (via `users.authUid`). For orders,
+  meetups and chats the rules check it is exactly the two parties' Auth IDs. An
   accepted meetup adds its parties to the listing's `privateProductLocations`
   readers only when one of them is the listing's seller. Readers may create,
   edit and delete the record and must stay readers after an edit. Users who

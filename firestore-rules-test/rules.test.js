@@ -555,6 +555,93 @@ describe('meetup agreements', () => {
   });
 });
 
+describe('images', () => {
+  beforeEach(async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'images', 'img_abc.bin'), { size: 1 });
+    });
+  });
+
+  it('are fetched by key but never listed', async () => {
+    await assertSucceeds(getDoc(doc(guest(), 'images', 'img_abc.bin')));
+    await assertFails(getDocs(collection(guest(), 'images')));
+    await assertFails(getDocs(collection(member(SELLER), 'images')));
+  });
+});
+
+describe('status a reserved listing returns to', () => {
+  const entry = (value) => ({ key: 'p1', value });
+  const ref = (who) => doc(member(who), 'reservedListingPreviousStatus', 'p1');
+  const reserve = (orderBuyer = SHOPPER) => env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'orders', 'o9'), {
+      id: 'o9', buyerId: orderBuyer.id, sellerId: SELLER.id, status: 'pending',
+      productIds: ['p1'], _readers: [orderBuyer.uid, SELLER.uid],
+    });
+    await updateDoc(doc(db, 'products', 'p1'), { status: 'reserved', reservedOrderId: 'o9' });
+  });
+
+  it('the buyer records active when ordering, and clears it', async () => {
+    await reserve();
+    await assertFails(setDoc(ref(SHOPPER), entry('hidden')));
+    await assertFails(setDoc(ref(SHOPPER), entry('sold')));
+    await assertSucceeds(setDoc(ref(SHOPPER), entry('active')));
+    await assertFails(setDoc(ref(SHOPPER), entry('active')), 'no rewriting it later');
+    await assertSucceeds(deleteDoc(ref(SHOPPER)));
+  });
+
+  it('the seller may set it; nobody else touches it', async () => {
+    await reserve();
+    await assertSucceeds(setDoc(ref(SELLER), entry('hidden')));
+    await assertFails(setDoc(ref(STRANGER), entry('hidden')));
+    await assertFails(deleteDoc(ref(STRANGER)));
+    await assertFails(setDoc(doc(member(SHOPPER), 'reservedListingPreviousStatus', 'p2'), { key: 'p2', value: 'active' }));
+  });
+});
+
+describe('chats', () => {
+  const msg = (id, senderId, extra = {}) => ({ id, senderId, text: id, type: 'text', ...extra });
+  const chat = (extra = {}) => ({
+    id: 'c9', buyerId: SHOPPER.id, sellerId: SELLER.id, productId: 'p1',
+    messages: [msg('m1', SHOPPER.id), msg('m2', SELLER.id)], lastMessage: 'm2',
+    _readers: [SHOPPER.uid, SELLER.uid], ...extra,
+  });
+  const seed = () => env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'conversations', 'c9'), chat());
+  });
+  const change = (who, data) => updateDoc(doc(member(who), 'conversations', 'c9'), data);
+
+  it('a party starts a chat that exactly both parties read', async () => {
+    const start = (who, data) => setDoc(doc(member(who), 'conversations', 'c9'), data);
+    await assertFails(start(STRANGER, chat({ _readers: [STRANGER.uid, SHOPPER.uid, SELLER.uid] })));
+    await assertFails(start(SHOPPER, chat({ _readers: [SHOPPER.uid] })));
+    await assertSucceeds(start(SHOPPER, chat()));
+  });
+
+  it('messages are added, never edited or removed', async () => {
+    await seed();
+    const [m1, m2] = chat().messages;
+    await assertSucceeds(change(SHOPPER, { messages: [m1, m2, msg('m3', SHOPPER.id)], lastMessage: 'm3' }));
+    await assertFails(change(SELLER, { messages: [m1, { ...m2, text: 'edited' }, msg('m3', SHOPPER.id)] }));
+    await assertFails(change(SELLER, { messages: [m1, msg('m3', SHOPPER.id)] }));
+    await assertFails(change(SELLER, { messages: [] }));
+    await assertSucceeds(change(SELLER, { unreadByUser: { [SELLER.id]: 0 } }));
+  });
+
+  it('the safety tip may be put first once', async () => {
+    await seed();
+    const tip = msg('safety_c9', 'system', { type: 'system' });
+    await assertFails(change(SHOPPER, { messages: [msg('fake', SELLER.id), ...chat().messages] }));
+    await assertSucceeds(change(SHOPPER, { messages: [tip, ...chat().messages] }));
+  });
+
+  it('parties stay the same and chats are never deleted', async () => {
+    await seed();
+    await assertFails(change(SHOPPER, { sellerId: STRANGER.id }));
+    await assertFails(deleteDoc(doc(member(SHOPPER), 'conversations', 'c9')));
+  });
+});
+
 describe('area alerts', () => {
   it('every member reads them; guests do not; only the owner changes them', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {

@@ -237,17 +237,33 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Fetched one at a time by key. Keys are hashes of the image bytes and
+    // only appear in records the reader may see, so listing the collection
+    // (which would reveal chat photos) is refused.
     match /images/{imageId} {
-      allow read: if signedIn();
+      allow get: if signedIn();
       allow create: if hasPhone();
       allow update, delete: if isAdmin();
     }
 
-    // Which status a reserved listing returns to; written by buyers too.
-    // Buyers can only ever return a listing to active (see products).
+    // Which status a reserved listing returns to when its order is
+    // cancelled. The seller may set it (hiding a reserved listing); the
+    // buyer whose order reserved the listing may only record `active` when
+    // ordering and clear it afterwards.
+    function previousStatusAllowed(productId) {
+      let product = getAfter(/databases/$(database)/documents/products/$(productId)).data;
+      return hasPhone()
+        && (request.method == 'delete' || request.resource.data.key == productId)
+        && (actsAs(product.sellerId)
+            || (actsAs(orderAfter(product.get('reservedOrderId', '-')).buyerId)
+                && (request.method == 'delete'
+                    || (request.method == 'create'
+                        && request.resource.data.value == 'active'))));
+    }
+
     match /reservedListingPreviousStatus/{productId} {
       allow read: if signedIn();
-      allow write: if hasPhone();
+      allow write: if isAdmin() || previousStatusAllowed(productId);
     }
 
     // The buyer places an order as pending. Then: only the seller records
@@ -284,11 +300,40 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // A chat between a buyer and a seller (or shop), readable by exactly
+    // those two. Messages are only ever added at the end, apart from the
+    // one-time safety tip put first, so neither party can edit or remove
+    // what was said. Chats are kept as evidence: only admins delete them.
+    function chatCreateAllowed() {
+      let c = request.resource.data;
+      return (actsAs(c.buyerId) || actsAs(c.sellerId))
+        && c.buyerId != c.sellerId
+        && readersAre(c.buyerId, c.sellerId);
+    }
+    function messagesKept(before, after) {
+      let old = before.get('messages', []);
+      let now = after.get('messages', []);
+      return now == old
+        || (now.size() > old.size() && now[0:old.size()] == old)
+        || (now.size() == old.size() + 1
+            && now[1:now.size()] == old
+            && now[0].type == 'system' && now[0].senderId == 'system'
+            && !(old.size() > 0 && old[0].type == 'system'));
+    }
+    function chatUpdateAllowed() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return hasPhone() && isReader()
+        && readersAre(before.buyerId, before.sellerId)
+        && !changedKeys().hasAny(['id', 'buyerId', 'sellerId', 'productId'])
+        && messagesKept(before, after);
+    }
+
     match /conversations/{id} {
       allow read: if privateRead();
-      allow create: if privateCreate();
-      allow update: if privateUpdate();
-      allow delete: if privateDelete();
+      allow create: if isAdmin() || chatCreateAllowed();
+      allow update: if isAdmin() || chatUpdateAllowed();
+      allow delete: if isAdmin();
     }
 
     // A meetup is proposed in a chat between a listing's seller and a buyer.
