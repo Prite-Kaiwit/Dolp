@@ -129,12 +129,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: _requestOtp,
                   style: ElevatedButton.styleFrom(
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(AppRadius.medium),
                     ),
                   ),
                   child: const Text(
                     'ขอรหัส OTP',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: AppFont.strong,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -150,7 +153,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     'ยังไม่มีบัญชี?',
                     style: TextStyle(
                       color: AppColors.graySecondary,
-                      fontSize: 14,
+                      fontSize: AppFont.body,
                     ),
                   ),
                   TextButton(
@@ -162,7 +165,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       'ลงทะเบียนใหม่',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
-                        fontSize: 14,
+                        fontSize: AppFont.body,
                       ),
                     ),
                   ),
@@ -176,8 +179,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     minimumSize: const Size(0, 44),
                   ),
                   child: const Text(
-                    'ยังไม่อยากสมัคร? เข้าชมแบบ Guest',
-                    style: TextStyle(fontSize: 14),
+                    'ยังไม่อยากสมัคร? ดูของก่อนได้',
+                    style: TextStyle(fontSize: AppFont.body),
                   ),
                 ),
               ),
@@ -198,7 +201,7 @@ class _Hero extends StatelessWidget {
       children: [
         Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(88 * 0.22),
+            borderRadius: BorderRadius.circular(AppRadius.large),
             boxShadow: [
               BoxShadow(
                 color: AppColors.oceanBlue.withValues(alpha: 0.35),
@@ -215,7 +218,7 @@ class _Hero extends StatelessWidget {
           'ยินดีต้อนรับสู่ $appName',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 24,
+            fontSize: AppFont.title,
             fontWeight: FontWeight.bold,
             color: AppColors.deepNavy,
           ),
@@ -225,7 +228,7 @@ class _Hero extends StatelessWidget {
           'เข้าสู่ระบบเพื่อซื้อ ขาย และแลกของ\nกับคนในละแวกบ้าน',
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 14,
+            fontSize: AppFont.body,
             height: 1.5,
             color: AppColors.graySecondary,
           ),
@@ -247,7 +250,10 @@ class _OrDivider extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: 12),
           child: Text(
             'หรือ',
-            style: TextStyle(fontSize: 13, color: AppColors.graySecondary),
+            style: TextStyle(
+              fontSize: AppFont.small,
+              color: AppColors.graySecondary,
+            ),
           ),
         ),
         Expanded(child: Divider(color: AppColors.grayLine, height: 1)),
@@ -273,7 +279,7 @@ class _GoogleButton extends StatelessWidget {
           foregroundColor: AppColors.deepNavy,
           side: const BorderSide(color: AppColors.grayLine, width: 1.5),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(AppRadius.medium),
           ),
         ),
         child: Row(
@@ -290,7 +296,10 @@ class _GoogleButton extends StatelessWidget {
             const SizedBox(width: 12),
             const Text(
               'เข้าสู่ระบบด้วย Google',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: AppFont.strong,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
         ),

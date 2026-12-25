@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
+import 'like_button.dart';
+
 import '../models/nearby_product.dart';
 import '../models/product.dart';
+import '../screens/home/product_detail_screen.dart';
 import '../theme/app_theme.dart';
 import '../utils/distance.dart';
-import '../state/app_state.dart';
+import '../utils/thai_format.dart';
 import 'order_status_badge.dart';
 import 'product_image.dart';
-import 'shop_badge.dart';
 
-double productCardGridAspectRatio(TextScaler textScaler) =>
-    textScaler.scale(1) > 1.3 ? 0.38 : 0.41;
-
+/// A listing in a two-column list: photo, name, price and how far away it is.
 class ProductCard extends StatelessWidget {
   final NearbyProduct nearbyProduct;
   final VoidCallback onTap;
@@ -24,247 +24,120 @@ class ProductCard extends StatelessWidget {
   ProductModel get product => nearbyProduct.product;
 
   @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.deepNavy.withValues(alpha: 0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-          border: Border.all(color: AppColors.grayLine.withValues(alpha: 0.8)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Image with Badges
-            Stack(
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(AppRadius.large),
+    onTap: onTap,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.large),
+          child: AspectRatio(
+            aspectRatio: 1.12,
+            child: Stack(
+              fit: StackFit.expand,
               children: [
-                ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(18),
-                  ),
-                  child: AspectRatio(
-                    aspectRatio: 1.5,
-                    child: ProductImage.forProduct(product),
-                  ),
-                ),
-                // Type badge on top left
+                ProductImage.forProduct(product),
                 Positioned(
-                  top: 8,
-                  left: 8,
-                  child: ListingTypeBadge(
-                    label: product.type.label,
-                    isTrade: product.type == ListingType.trade,
-                    isDonate: product.type == ListingType.donate,
-                  ),
+                  top: 4,
+                  right: 4,
+                  child: LikeButton(product.id, key: ValueKey(product.id)),
                 ),
+                // Selling is the usual case and needs no tag.
+                if (product.type != ListingType.sell)
+                  Positioned(
+                    top: 8,
+                    left: 8,
+                    right: 8,
+                    child: Align(
+                      alignment: Alignment.topLeft,
+                      child: ListingTypeBadge(type: product.type),
+                    ),
+                  ),
               ],
             ),
-
-            // Details
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Title
-                  Text(
-                    product.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.deepNavy,
-                      height: 1.25,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-
-                  // Price or Trade Info
-                  if (product.type == ListingType.donate)
-                    const Text(
-                      'ส่งต่อฟรี (Free)',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.listingDonate,
-                      ),
-                    )
-                  else if (product.type == ListingType.trade)
-                    Text(
-                      'แลกเปลี่ยน / ฿${product.price.toStringAsFixed(0)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.listingExchange,
-                      ),
-                    )
-                  else
-                    Text(
-                      '฿${product.price.toStringAsFixed(0)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.oceanBlue,
-                      ),
-                    ),
-
-                  const SizedBox(height: 6),
-
-                  // Approximate distance and broad area only.
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(
-                            Icons.location_on_outlined,
-                            size: 12,
-                            color: AppColors.oceanBlue,
-                          ),
-                          const SizedBox(width: 3),
-                          Expanded(
-                            child: Text(
-                              formatDistance(
-                                nearbyProduct.distanceKm,
-                              ).replaceFirst('ห่าง ', ''),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 10,
-                                color: AppColors.deepNavy,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Text(
-                        product.locationLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.graySecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-
-                  // Seller name (live) and shop badge
-                  Builder(
-                    builder: (context) {
-                      final appState = AppState();
-                      return ListenableBuilder(
-                        listenable: appState,
-                        builder: (context, _) {
-                          final isShop =
-                              appState.userById(product.sellerId)?.isShop ??
-                              false;
-                          // The badge keeps its natural width (capped to the
-                          // row); the seller name takes the leftover space.
-                          return LayoutBuilder(
-                            builder: (context, constraints) => Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    appState.sellerDisplayName(
-                                      product.sellerId,
-                                      product.sellerName,
-                                    ),
-                                    key: const ValueKey('product-card-seller'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.graySecondary,
-                                    ),
-                                  ),
-                                ),
-                                if (isShop) ...[
-                                  const SizedBox(width: 4),
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: (constraints.maxWidth - 4)
-                                          .clamp(0.0, double.infinity),
-                                    ),
-                                    child: const ShopBadge(),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          );
-                        },
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 4),
-
-                  // Seller Rating
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.aquaPale,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              size: 12,
-                              color: AppColors.warning,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              product.sellerRating.toStringAsFixed(1),
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.deepNavy,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      Flexible(
-                        child: Text(
-                          '${product.favoriteCount} ชื่นชอบ',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: AppColors.graySecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          product.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: AppFont.body),
+        ),
+        // Side by side, or one above the other when large text needs it.
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            children: [
+              Text(
+                product.type == ListingType.donate
+                    ? 'ฟรี'
+                    : formatBaht(product.price),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: AppFont.strong,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
-            ),
-          ],
+              Text(
+                formatDistanceShort(nearbyProduct.distanceKm),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: AppFont.small,
+                  color: AppColors.graySecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// One row of a two-column product list, as tall as its cards need. Lists
+/// build row [index] of [productRowCount] on demand.
+class ProductRow extends StatelessWidget {
+  final List<NearbyProduct> products;
+  final int index;
+
+  const ProductRow({super.key, required this.products, required this.index});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 18),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: _card(context, index * 2)),
+        const SizedBox(width: 14),
+        Expanded(child: _card(context, index * 2 + 1)),
+      ],
+    ),
+  );
+
+  Widget _card(BuildContext context, int position) {
+    if (position >= products.length) return const SizedBox.shrink();
+    final nearby = products[position];
+    return ProductCard(
+      nearbyProduct: nearby,
+      onTap: () => Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ProductDetailScreen(
+            product: nearby.product,
+            nearbyDistanceKm: nearby.distanceKm,
+          ),
         ),
       ),
     );
   }
 }
+
+int productRowCount(int products) => (products + 1) ~/ 2;

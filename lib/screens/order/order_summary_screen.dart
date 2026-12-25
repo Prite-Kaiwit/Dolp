@@ -4,9 +4,11 @@ import '../../models/order.dart';
 import '../../models/product.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_parts.dart';
 import '../../widgets/product_image.dart';
 import '../chat/chat_room_screen.dart';
 import 'order_status_screen.dart';
+import '../../utils/thai_format.dart';
 
 class OrderSummaryScreen extends StatefulWidget {
   final String sellerId;
@@ -50,77 +52,63 @@ class _OrderSummaryScreenState extends State<OrderSummaryScreen> {
               children: [
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
                     children: [
                       Text(
                         'ผู้ขาย: $sellerName',
                         style: const TextStyle(
-                          fontSize: 17,
+                          fontSize: AppFont.strong,
                           fontWeight: FontWeight.bold,
                           color: AppColors.deepNavy,
                         ),
                       ),
                       const SizedBox(height: 12),
                       ...items.map(_buildItem),
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'การนัดรับ',
-                                style: TextStyle(fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                'ประเภทจุดรับ: ${meetup?.pickupType.label ?? items.first.pickupType.label}',
-                              ),
-                              if (meetup != null) ...[
-                                Text('สถานที่: ${meetup.placeLabel}'),
-                                Text(
-                                  'เวลา: ${_formatDateTime(meetup.scheduledAt)}',
-                                ),
-                              ] else ...[
-                                const Text('ยังไม่ได้นัดรับ ไปตกลงในแชท'),
-                                Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: TextButton.icon(
-                                    onPressed: () {
-                                      final conversation = appState
-                                          .openConversationForProduct(
-                                            items.first.id,
-                                          );
-                                      if (conversation == null) {
-                                        _showMessage('เปิดบทสนทนาไม่ได้');
-                                        return;
-                                      }
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => ChatRoomScreen(
-                                            conversation: conversation,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(Icons.chat_outlined),
-                                    label: const Text('ไปแชทกับผู้ขาย'),
-                                  ),
-                                ),
-                              ],
-                            ],
+                      const Divider(height: 24),
+                      const SectionHeading('การนัดรับ'),
+                      const SizedBox(height: 4),
+                      if (meetup != null) ...[
+                        Text(
+                          '${formatMeetingDay(meetup.scheduledAt)} '
+                          '${formatThaiClock(meetup.scheduledAt)} น.',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        Text(meetup.placeLabel),
+                        Text(
+                          meetup.pickupType.label,
+                          style: const TextStyle(
+                            color: AppColors.graySecondary,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'เลือกวิธีชำระเงิน',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
+                      ] else ...[
+                        Text(
+                          'ยังไม่ได้ตกลงวันเวลา '
+                          '(${items.first.pickupType.label})',
                         ),
-                      ),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          style: softButtonStyle,
+                          onPressed: () {
+                            final conversation = appState
+                                .openConversationForProduct(items.first.id);
+                            if (conversation == null) {
+                              _showMessage('เปิดบทสนทนาไม่ได้');
+                              return;
+                            }
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    ChatRoomScreen(conversation: conversation),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.chat_bubble_outline_rounded),
+                          label: const Text('นัดในแชทกับผู้ขาย'),
+                        ),
+                      ],
+                      const Divider(height: 40),
+                      const SectionHeading('เลือกวิธีชำระเงิน'),
                       RadioGroup<PaymentMethod>(
                         groupValue: _paymentMethod,
                         onChanged: (value) =>
@@ -129,51 +117,50 @@ class _OrderSummaryScreenState extends State<OrderSummaryScreen> {
                           children: [
                             RadioListTile<PaymentMethod>(
                               value: PaymentMethod.cashOnHandover,
+                              contentPadding: EdgeInsets.zero,
                               title: Text('เงินสดหน้างาน'),
                             ),
                             RadioListTile<PaymentMethod>(
                               value: PaymentMethod.transferOnHandover,
+                              contentPadding: EdgeInsets.zero,
                               title: Text('โอนตอนรับของ'),
                             ),
                           ],
                         ),
                       ),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.warningPale,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Text(
-                          'ตรวจสินค้าก่อนจ่ายเงิน ไม่โอนก่อนเห็นของถ้าไม่มั่นใจ',
-                          style: TextStyle(color: AppColors.warningDark),
-                        ),
+                      const NoticeBox(
+                        icon: Icons.shield_outlined,
+                        text:
+                            'ตรวจสินค้าก่อนจ่ายเงิน ไม่โอนก่อนเห็นของถ้าไม่มั่นใจ',
                       ),
                     ],
                   ),
                 ),
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                BottomActionBar(
+                  child: SizedBox(
+                    width: double.infinity,
                     child: Column(
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text(
-                              'ยอดรวม',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                            Text(
-                              '฿${total.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                color: AppColors.oceanBlue,
-                                fontWeight: FontWeight.bold,
-                                fontSize: 18,
+                        SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 12,
+                            children: [
+                              const Text(
+                                'ยอดรวม',
+                                style: TextStyle(fontWeight: FontWeight.bold),
                               ),
-                            ),
-                          ],
+                              Text(
+                                formatBaht(total),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: AppFont.heading,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 10),
                         SizedBox(
@@ -197,26 +184,40 @@ class _OrderSummaryScreenState extends State<OrderSummaryScreen> {
     );
   }
 
-  Widget _buildItem(ProductModel item) {
-    return Card(
-      child: ListTile(
-        leading: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: SizedBox(
-            width: 52,
-            height: 52,
+  Widget _buildItem(ProductModel item) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.medium),
+          child: SizedBox.square(
+            dimension: 62,
             child: ProductImage.forProduct(item),
           ),
         ),
-        title: Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          item.type == ListingType.donate
-              ? 'ฟรี'
-              : '฿${item.price.toStringAsFixed(2)}',
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w500),
+              ),
+              Text(
+                item.type == ListingType.donate
+                    ? 'ฟรี'
+                    : formatBaht(item.price),
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
         ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 
   Future<void> _createOrder(AppState appState) async {
     final paymentMethod = _paymentMethod;
@@ -242,13 +243,5 @@ class _OrderSummaryScreenState extends State<OrderSummaryScreen> {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  String _formatDateTime(DateTime value) {
-    final local = value.toLocal();
-    final date = '${local.day}/${local.month}/${local.year}';
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '$date $hour:$minute';
   }
 }

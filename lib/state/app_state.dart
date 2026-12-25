@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../constants/chat_limits.dart';
 import '../constants/app_info.dart';
+import '../constants/shop_limits.dart';
 import '../constants/trust_safety_limits.dart';
 import '../models/area_alert_subscription.dart';
 import '../models/notification.dart';
@@ -199,6 +200,12 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   final Map<String, AreaAlertSubscription> _areaAlertSubscriptions = {};
   int _notificationSequence = 0;
   DateTime Function() _clock = DateTime.now;
+  Future<void>? _unsending;
+
+  /// Counts changes to the state, so a reload can tell whether there were
+  /// any while it was reading.
+  int _revision = 0;
+  Future<void>? _reload;
 
   @visibleForTesting
   void setClockForTesting(DateTime Function() clock) {
@@ -207,6 +214,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void notifyListeners() {
+    _revision++;
     super.notifyListeners();
     if (_initialized) _schedulePersistence();
   }
@@ -242,7 +250,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       if (decoded is! Map<String, dynamic>) {
         throw const FormatException('Persistence root must be a JSON object.');
       }
-      await _restoreFromJson(_migrate(decoded));
+      final data = _migrate(decoded);
+      _restoreFromJson(data, await _loadImages(data));
       _initialized = true;
       if (_sessionUserMissing) {
         _persistenceWarning = 'ไม่พบบัญชีที่บันทึกไว้ กรุณาเข้าสู่ระบบอีกครั้ง';
@@ -266,6 +275,8 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       _initMockData();
       currentUser = _guestUser();
       _initialized = true;
+      // As above: sample data stays off the shared database.
+      if (_store is FirestorePersistenceStore) _sharedLoadFailed = true;
       await flush();
     }
   }
@@ -333,25 +344,61 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   /// Saves this device's pending edits, then reloads data changed elsewhere.
   Future<void> reloadFromStore() async {
     if (!_initialized) return;
-    await flush();
+    while (_reload != null) {
+      await _reload;
+    }
+    final done = Completer<void>();
+    _reload = done.future;
     try {
-      final raw = await _store.load();
-      if (raw == null) return;
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return;
-      await _restoreFromJson(_migrate(decoded));
-      lastPersistenceError = null;
-      _sharedLoadFailed = false;
-      await flush(loadedState: true);
-      notifyListeners();
+      await _reloadNow();
+    } finally {
+      _reload = null;
+      done.complete();
+    }
+  }
+
+  static const _reloadAttempts = 5;
+
+  Future<void> _reloadNow() async {
+    try {
+      for (var attempt = 0; attempt < _reloadAttempts; attempt++) {
+        final before = _revision;
+        await flush();
+        final raw = await _store.load();
+        if (raw == null) return;
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map<String, dynamic>) return;
+        final data = _migrate(decoded);
+        final images = await _loadImages(data);
+        Future<void> writes;
+        do {
+          writes = _writeQueue;
+          await writes;
+        } while (!identical(writes, _writeQueue));
+        // What was read would undo a change made meanwhile: save that change
+        // and read again.
+        if (_revision != before) continue;
+        _restoreFromJson(data, images);
+        lastPersistenceError = null;
+        _sharedLoadFailed = false;
+        await flush(loadedState: true);
+        notifyListeners();
+        return;
+      }
+      _scheduleRemoteReload();
     } catch (error, stackTrace) {
       lastPersistenceError = '$error';
       debugPrint('Remote reload failed: $error\n$stackTrace');
     }
   }
 
+  /// Only for data that lives on this device alone. With Firestore a reset
+  /// would delete or overwrite everyone's records.
+  bool get canResetSampleData =>
+      kDebugMode && _store is! FirestorePersistenceStore;
+
   Future<bool> resetSampleData() async {
-    if (!kDebugMode) return false;
+    if (!canResetSampleData) return false;
     try {
       await _store.clear();
       _initMockData();
@@ -393,6 +440,49 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
   Future<Map<String, Object?>> _toPersistenceJson(
     Set<String> referencedImages,
   ) async {
+    // All taken at one moment, before waiting for any picture to be saved.
+    final products = List.of(this.products);
+    final orders = List.of(this.orders);
+    final conversations = List.of(this.conversations);
+    final rest = <String, Object?>{
+      'schemaVersion': schemaVersion,
+      'currentUserId': isLoggedIn ? currentUser.id : null,
+      'users': users.map((user) => user.toJson()).toList(),
+      'privateProductLocations': {
+        for (final entry in _exactLocationsByProductId.entries)
+          entry.key: {
+            'address': entry.value.address,
+            'exactLat': entry.value.exactLat,
+            'exactLng': entry.value.exactLng,
+          },
+      },
+      'cartItems': cartItems.map((item) => item.id).toList(),
+      'reservedListingPreviousStatus': {
+        for (final entry in _reservedListingPreviousStatus.entries)
+          entry.key: entry.value.name,
+      },
+      'deals': {
+        for (final entry in _deals.entries) entry.key: Map.of(entry.value),
+      },
+      'reviews': reviews.map((item) => item.toJson()).toList(),
+      'meetupAgreements': meetupAgreements
+          .map((item) => item.toJson())
+          .toList(),
+      'pickupPoints': pickupPoints.map((item) => item.toJson()).toList(),
+      'reports': reports.map((item) => item.toJson()).toList(),
+      'blockedUserPairs': _blockedUserPairs.toList(),
+      'suspendedUserReasons': Map.of(_suspendedUserReasons),
+      'safetyTipsAcknowledgedBy': _safetyTipsAcknowledgedBy.toList(),
+      'notifications': notifications.map((item) => item.toJson()).toList(),
+      'areaAlertSubscriptions': {
+        for (final entry in _areaAlertSubscriptions.entries)
+          entry.key: entry.value.toJson(),
+      },
+      'notificationSequence': _notificationSequence,
+      'orderSequence': _orderSequence,
+      'chatSequence': _chatSequence,
+    };
+
     Future<ProductImageData?> saveImage(ProductImageData? image) async {
       if (image == null) return null;
       if (kIsWeb && image.bytes != null) {
@@ -461,57 +551,43 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     return {
-      'schemaVersion': schemaVersion,
-      'currentUserId': isLoggedIn ? currentUser.id : null,
-      'users': users.map((user) => user.toJson()).toList(),
+      ...rest,
       'products': persistedProducts.map((item) => item.toJson()).toList(),
-      'privateProductLocations': {
-        for (final entry in _exactLocationsByProductId.entries)
-          entry.key: {
-            'address': entry.value.address,
-            'exactLat': entry.value.exactLat,
-            'exactLng': entry.value.exactLng,
-          },
-      },
-      'cartItems': cartItems.map((item) => item.id).toList(),
       'orders': persistedOrders.map((item) => item.toJson()).toList(),
-      'reservedListingPreviousStatus': {
-        for (final entry in _reservedListingPreviousStatus.entries)
-          entry.key: entry.value.name,
-      },
-      'deals': {
-        for (final entry in _deals.entries) entry.key: Map.of(entry.value),
-      },
-      'reviews': reviews.map((item) => item.toJson()).toList(),
       'conversations': persistedConversations
           .map((item) => item.toJson())
           .toList(),
-      'meetupAgreements': meetupAgreements
-          .map((item) => item.toJson())
-          .toList(),
-      'pickupPoints': pickupPoints.map((item) => item.toJson()).toList(),
-      'reports': reports.map((item) => item.toJson()).toList(),
-      'blockedUserPairs': _blockedUserPairs.toList(),
-      'suspendedUserReasons': _suspendedUserReasons,
-      'safetyTipsAcknowledgedBy': _safetyTipsAcknowledgedBy.toList(),
-      'notifications': notifications.map((item) => item.toJson()).toList(),
-      'areaAlertSubscriptions': {
-        for (final entry in _areaAlertSubscriptions.entries)
-          entry.key: entry.value.toJson(),
-      },
-      'notificationSequence': _notificationSequence,
-      'orderSequence': _orderSequence,
-      'chatSequence': _chatSequence,
     };
   }
 
-  Future<ProductImageData?> _restoreImage(ProductImageData? image) async {
-    if (image?.storageKey == null) return image;
-    final bytes = await _store.loadImage(image!.storageKey!);
-    return ProductImageData.local(storageKey: image.storageKey, bytes: bytes);
+  /// The bytes of every stored picture named anywhere in [data].
+  Future<Map<String, Uint8List?>> _loadImages(Map<String, dynamic> data) async {
+    final keys = <String>{};
+    void collect(Object? value) {
+      if (value is Map) {
+        if (value['storageKey'] case final String key) keys.add(key);
+        value.values.forEach(collect);
+      } else if (value is List) {
+        value.forEach(collect);
+      }
+    }
+
+    collect(data);
+    return {for (final key in keys) key: await _store.loadImage(key)};
   }
 
-  Future<void> _restoreFromJson(Map<String, dynamic> data) async {
+  /// Replaces the whole state. Nothing here may wait: a change made halfway
+  /// would be lost.
+  void _restoreFromJson(
+    Map<String, dynamic> data,
+    Map<String, Uint8List?> imageBytes,
+  ) {
+    ProductImageData? restoreImage(ProductImageData? image) {
+      final key = image?.storageKey;
+      if (key == null) return image;
+      return ProductImageData.local(storageKey: key, bytes: imageBytes[key]);
+    }
+
     users = jsonList(
       data['users'],
     ).map((item) => UserModel.fromJson(jsonObject(item))).toList();
@@ -523,7 +599,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
     for (final product in products) {
       final images = <ProductImageData>[];
       for (final image in product.productImages) {
-        final restored = await _restoreImage(image);
+        final restored = restoreImage(image);
         if (restored != null) images.add(restored);
       }
       productImages.add(product.copyWith(productImages: images));
@@ -571,7 +647,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
             productId: item.productId,
             title: item.title,
             price: item.price,
-            coverImage: await _restoreImage(item.coverImage),
+            coverImage: restoreImage(item.coverImage),
             listingType: item.listingType,
           ),
         );
@@ -607,7 +683,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
             isMe: message.isMe,
             isSystemPrompt: message.isSystemPrompt,
             type: message.type,
-            image: await _restoreImage(message.image),
+            image: restoreImage(message.image),
             meetupId: message.meetupId,
             recipientId: message.recipientId,
           ),
@@ -615,7 +691,7 @@ class AppState extends ChangeNotifier with WidgetsBindingObserver {
       }
       restoredConversations.add(
         conversation.copyWith(
-          productImage: await _restoreImage(conversation.productImage),
+          productImage: restoreImage(conversation.productImage),
           messages: messages,
         ),
       );

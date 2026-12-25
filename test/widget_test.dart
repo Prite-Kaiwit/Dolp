@@ -12,6 +12,6 @@ void main() {
     expect(find.textContaining('Guest'), findsNothing);
     expect(find.text('ยินดีต้อนรับสู่ Dolp'), findsOneWidget);
     expect(find.text('เริ่มต้นใช้งาน / สมัครสมาชิก'), findsOneWidget);
-    expect(find.text('เข้าสู่ระบบ (Login)'), findsOneWidget);
+    expect(find.text('เข้าสู่ระบบ'), findsOneWidget);
   });
 }

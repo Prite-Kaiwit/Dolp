@@ -129,4 +129,119 @@ void main() {
       expect(find.text('เหลือ 100 ตัวอักษร'), findsOneWidget);
     },
   );
+
+  group('quick replies', () {
+    final appState = AppState();
+    const buyerQuestion = 'สินค้านี้ยังอยู่ไหมครับ?';
+
+    Future<void> pumpAs(WidgetTester tester, String phone) async {
+      appState.signInVerifiedPhone('0800000001');
+      final inquiry = appState.openShopInquiry('shop_01')!;
+      appState.sendTextMessage(inquiry.id, 'สวัสดีครับ');
+      appState.signInVerifiedPhone('0800000011');
+      appState.saveQuickReplies(['แวะมาดูที่ร้านได้เลย']);
+      appState.signInVerifiedPhone(phone);
+      await tester.pumpWidget(
+        MaterialApp(home: ChatRoomScreen(conversation: inquiry)),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    tearDown(() {
+      appState.signInVerifiedPhone('0800000011');
+      appState.saveQuickReplies([]);
+      appState.signInVerifiedPhone('0800000001');
+    });
+
+    testWidgets('the shop taps its own answer to send it', (tester) async {
+      await pumpAs(tester, '0800000011');
+      expect(find.text(buyerQuestion), findsNothing);
+      await tester.tap(find.text('แวะมาดูที่ร้านได้เลย'));
+      await tester.pumpAndSettle();
+      final chat = appState.conversations.firstWhere(
+        (c) => c.isShopInquiry && c.sellerId == 'shop_01',
+      );
+      expect(chat.messages.last.text, 'แวะมาดูที่ร้านได้เลย');
+      expect(chat.messages.last.senderId, 'shop_01');
+    });
+
+    testWidgets('the customer never sees them', (tester) async {
+      await pumpAs(tester, '0800000001');
+      expect(find.byType(ActionChip), findsNothing);
+    });
+
+    testWidgets('buyers keep their questions in a product chat', (
+      tester,
+    ) async {
+      appState.signInVerifiedPhone('0800000001');
+      final chat = appState.openConversationForProduct('prod_shop_01')!;
+      await tester.pumpWidget(
+        MaterialApp(home: ChatRoomScreen(conversation: chat)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(buyerQuestion), findsOneWidget);
+    });
+  });
+
+  group('unsending from the chat', () {
+    final appState = AppState();
+    late String id;
+
+    setUp(() {
+      appState.signInVerifiedPhone('0800000001');
+      appState.conversations.clear();
+      id = appState.openConversationForProduct('prod_1')!.id;
+      appState.sendTextMessage(id, 'ส่งผิดห้อง');
+    });
+    tearDown(() => appState.setClockForTesting(DateTime.now));
+
+    Future<void> openRoom(WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ChatRoomScreen(
+            conversation: appState.conversations.firstWhere((c) => c.id == id),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('holding my message offers it, then only a trace is left', (
+      tester,
+    ) async {
+      await openRoom(tester);
+      await tester.longPress(find.text('ส่งผิดห้อง'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('อาจอ่านไปแล้ว'), findsOneWidget);
+      await tester.tap(find.text('ยกเลิกข้อความ'));
+      await tester.pumpAndSettle();
+      expect(find.text('ส่งผิดห้อง'), findsNothing);
+      expect(find.text('ยกเลิกข้อความแล้ว'), findsOneWidget);
+      // Nothing more to do with what is left.
+      await tester.longPress(find.text('ยกเลิกข้อความแล้ว'));
+      await tester.pumpAndSettle();
+      expect(find.text('ยกเลิกข้อความ'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('after the hour it says why not', (tester) async {
+      appState.setClockForTesting(
+        () => DateTime.now().add(const Duration(minutes: 61)),
+      );
+      await openRoom(tester);
+      await tester.longPress(find.text('ส่งผิดห้อง'));
+      await tester.pumpAndSettle();
+      expect(find.text('ยกเลิกข้อความ'), findsNothing);
+      expect(find.textContaining('1 ชั่วโมง'), findsOneWidget);
+    });
+
+    testWidgets('the other member cannot take it back', (tester) async {
+      appState.signInVerifiedPhone('0800000002');
+      await openRoom(tester);
+      await tester.longPress(find.text('ส่งผิดห้อง'));
+      await tester.pumpAndSettle();
+      expect(find.text('ยกเลิกข้อความ'), findsNothing);
+      expect(find.text('ส่งผิดห้อง'), findsOneWidget);
+    });
+  });
 }

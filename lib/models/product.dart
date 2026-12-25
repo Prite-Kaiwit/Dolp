@@ -29,7 +29,7 @@ extension ListingTypeExtension on ListingType {
       case ListingType.trade:
         return 'แลกเปลี่ยน';
       case ListingType.donate:
-        return 'บริจาค/ฟรี';
+        return 'ส่งต่อฟรี';
     }
   }
 }

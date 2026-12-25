@@ -58,7 +58,7 @@ class _GooglePhoneScreenState extends State<GooglePhoneScreen> {
               const Text(
                 'อีกขั้นเดียว',
                 style: TextStyle(
-                  fontSize: 20,
+                  fontSize: AppFont.heading,
                   fontWeight: FontWeight.bold,
                   color: AppColors.deepNavy,
                 ),
@@ -68,7 +68,7 @@ class _GooglePhoneScreenState extends State<GooglePhoneScreen> {
                 'ยืนยันเบอร์โทรเพื่อให้ผู้ซื้อและผู้ขายมั่นใจว่าเป็นคนจริง '
                 'ทำแค่ครั้งแรกครั้งเดียว',
                 style: TextStyle(
-                  fontSize: 14,
+                  fontSize: AppFont.body,
                   height: 1.5,
                   color: AppColors.graySecondary,
                 ),
@@ -96,7 +96,7 @@ class _GooglePhoneScreenState extends State<GooglePhoneScreen> {
                     child: Text(
                       'ถ้าเบอร์นี้มีบัญชีอยู่แล้ว เราจะผูก Google เข้ากับบัญชีเดิม',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: AppFont.tiny,
                         color: AppColors.graySecondary,
                       ),
                     ),
@@ -110,12 +110,15 @@ class _GooglePhoneScreenState extends State<GooglePhoneScreen> {
                   onPressed: _requestOtp,
                   style: ElevatedButton.styleFrom(
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(AppRadius.medium),
                     ),
                   ),
                   child: const Text(
                     'ขอรหัส OTP',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      fontSize: AppFont.strong,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -140,7 +143,7 @@ class _AccountCard extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.grayBg,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
       ),
       child: Row(
         children: [
@@ -178,7 +181,7 @@ class _AccountCard extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: AppFont.tiny,
                     color: AppColors.graySecondary,
                   ),
                 ),

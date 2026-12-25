@@ -1,7 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'widgets/like_button.dart';
+import 'widgets/sea_motion.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'auth/google_auth_service.dart';
 import 'auth/phone_auth_service.dart';
 import 'firebase_options.dart';
@@ -15,6 +20,18 @@ import 'state/app_state.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'Anuphan',
+    ], await rootBundle.loadString('assets/fonts/OFL.txt'));
+  });
+  runApp(
+    const Directionality(
+      textDirection: TextDirection.ltr,
+      child: DolphinLoading(),
+    ),
+  );
+  await LikeButton.initialize();
   AppState.configurePersistenceStore(await _createStore());
   await AppState().initialize();
   runApp(const DolpApp());
@@ -59,6 +76,14 @@ class DolpApp extends StatelessWidget {
       title: appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
+      // Thai date and time pickers, whatever the phone's language.
+      locale: const Locale('th'),
+      supportedLocales: const [Locale('th')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
       home: const SplashOnboardingScreen(),
     );
   }

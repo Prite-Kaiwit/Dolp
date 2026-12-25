@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moor_market/constants/chat_limits.dart';
+import 'package:moor_market/models/chat.dart';
 import 'package:moor_market/models/geo_location.dart';
 import 'package:moor_market/models/meetup_agreement.dart';
 import 'package:moor_market/models/product.dart';
@@ -393,5 +395,183 @@ void main() {
       appState.unreadCountFor(appState.conversations.single, 'user_02'),
       0,
     );
+  });
+
+  group('deleting a chat', () {
+    ChatConversation chat() =>
+        appState.conversations.firstWhere((c) => c.id == conversationId);
+    List<String> visibleTexts() => [
+      for (final message in appState.visibleMessagesOf(chat()))
+        if (message.type != ChatMessageType.system) message.text,
+    ];
+    void asBuyer() => appState.signInVerifiedPhone('0800000001');
+    void asSeller() => appState.signInVerifiedPhone('0800000002');
+
+    setUp(() {
+      appState.sendTextMessage(conversationId, 'ยังอยู่ไหม');
+      asSeller();
+      appState.sendTextMessage(conversationId, 'ยังอยู่');
+      asBuyer();
+    });
+
+    test('removes it for the member who deleted, not for the other', () {
+      expect(appState.deleteConversation(conversationId), isNull);
+      expect(appState.conversationsForCurrentUser, isEmpty);
+      expect(visibleTexts(), isEmpty);
+      asSeller();
+      expect(appState.conversationsForCurrentUser, hasLength(1));
+      expect(visibleTexts(), ['ยังอยู่ไหม', 'ยังอยู่']);
+    });
+
+    test('leaves nothing unread behind', () {
+      expect(
+        appState.unreadCountFor(chat(), appState.currentUser.id),
+        greaterThan(0),
+      );
+      appState.deleteConversation(conversationId);
+      expect(appState.unreadCountFor(chat(), appState.currentUser.id), 0);
+      expect(
+        appState.notifications.where(
+          (n) =>
+              n.userId == appState.currentUser.id &&
+              n.refId == conversationId &&
+              !n.isRead,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a new message brings it back without the old ones', () {
+      appState.deleteConversation(conversationId);
+      asSeller();
+      appState.sendTextMessage(conversationId, 'ลดให้ 50 บาท');
+      asBuyer();
+      expect(appState.conversationsForCurrentUser, hasLength(1));
+      expect(visibleTexts(), ['ลดให้ 50 บาท']);
+      expect(appState.unreadCountFor(chat(), appState.currentUser.id), 1);
+    });
+
+    test('opening the listing chat again starts clean in the same chat', () {
+      appState.deleteConversation(conversationId);
+      expect(appState.openConversationForProduct('prod_1')?.id, conversationId);
+      // The safety tip stays; an empty chat is not listed until used.
+      expect(appState.visibleMessagesOf(chat()), hasLength(1));
+      expect(appState.conversationsForCurrentUser, isEmpty);
+      appState.sendTextMessage(conversationId, 'สนใจอีกรอบ');
+      expect(appState.conversationsForCurrentUser, hasLength(1));
+      expect(visibleTexts(), ['สนใจอีกรอบ']);
+    });
+
+    test('works on a chat with a blocked member', () {
+      final sellerId = chat().sellerId;
+      appState.blockUser(sellerId);
+      addTearDown(() {
+        asBuyer();
+        appState.unblockUser(sellerId);
+      });
+      expect(appState.deleteConversation(conversationId), isNull);
+      expect(appState.conversationsForCurrentUser, isEmpty);
+    });
+
+    test('is refused to anyone outside the chat', () {
+      appState.signInVerifiedPhone('0800000011');
+      expect(appState.deleteConversation(conversationId), isNotNull);
+      asBuyer();
+      expect(visibleTexts(), hasLength(2));
+    });
+
+    test('survives saving and loading; other chats store nothing extra', () {
+      expect(chat().toJson().containsKey('clearedByUser'), isFalse);
+      appState.deleteConversation(conversationId);
+      final restored = ChatConversation.fromJson(
+        jsonDecode(jsonEncode(chat().toJson())) as Map<String, dynamic>,
+      );
+      expect(appState.visibleMessagesOf(restored), hasLength(1));
+    });
+  });
+
+  group('unsending a message', () {
+    ChatConversation chat() => appState.conversations.single;
+    ChatMessage last() => chat().messages.last;
+    Future<String?> unsend(ChatMessage message) =>
+        appState.unsendMessage(conversationId, message.id);
+
+    setUp(() => appState.sendTextMessage(conversationId, 'ส่งผิดห้อง'));
+    tearDown(() => appState.setClockForTesting(DateTime.now));
+
+    test('removes the words for both members and leaves a trace', () async {
+      expect(await unsend(last()), isNull);
+      expect(last().type, ChatMessageType.unsent);
+      expect(last().text, isEmpty);
+      expect(jsonEncode(chat().toJson()), isNot(contains('ส่งผิดห้อง')));
+      expect(chat().lastMessage, 'ยกเลิกข้อความแล้ว');
+      appState.signInVerifiedPhone('0800000002');
+      expect(appState.visibleMessagesOf(chat()).last.text, isEmpty);
+    });
+
+    test('removes a picture from the message', () async {
+      appState.sendImageMessage(conversationId, Uint8List.fromList([1, 2]));
+      expect(await unsend(last()), isNull);
+      expect(last().image, isNull);
+      expect(last().type, ChatMessageType.unsent);
+    });
+
+    test('an older message leaves the chat preview alone', () async {
+      final older = last();
+      appState.sendTextMessage(conversationId, 'ข้อความใหม่');
+      expect(await unsend(older), isNull);
+      expect(chat().lastMessage, 'ข้อความใหม่');
+      expect(last().text, 'ข้อความใหม่');
+    });
+
+    test('works for one hour, not after', () async {
+      final sent = last().timestamp;
+      appState.setClockForTesting(() => sent.add(const Duration(minutes: 59)));
+      expect(appState.canUnsend(chat(), last()), isTrue);
+      appState.setClockForTesting(() => sent.add(const Duration(minutes: 61)));
+      expect(appState.canUnsend(chat(), last()), isFalse);
+      expect(await unsend(last()), contains('1 ชั่วโมง'));
+      expect(last().text, 'ส่งผิดห้อง');
+    });
+
+    test('is only for the sender, and not for meetups or notices', () async {
+      final mine = last();
+      expect(await unsend(chat().messages.first), isNotNull);
+      propose(
+        pickupType: PickupType.suggestedSpot,
+        scheduledAt: DateTime.now().add(const Duration(days: 1)),
+      );
+      expect(last().type, ChatMessageType.meetupProposal);
+      expect(await unsend(last()), isNotNull);
+      appState.signInVerifiedPhone('0800000002');
+      expect(await unsend(mine), isNotNull);
+      expect(
+        chat().messages.where((m) => m.type == ChatMessageType.unsent),
+        isEmpty,
+      );
+    });
+
+    test('is refused once either member has blocked the other', () async {
+      final sellerId = chat().sellerId;
+      appState.blockUser(sellerId);
+      addTearDown(() => appState.unblockUser(sellerId));
+      expect(await unsend(last()), isNotNull);
+      expect(last().text, 'ส่งผิดห้อง');
+    });
+
+    test('does not bring back messages a member deleted', () async {
+      appState.sendTextMessage(conversationId, 'สอง');
+      final second = last();
+      appState.deleteConversation(conversationId);
+      appState.sendTextMessage(conversationId, 'สาม');
+      await unsend(second);
+      expect(
+        [
+          for (final m in appState.visibleMessagesOf(chat()))
+            if (m.type != ChatMessageType.system) m.text,
+        ],
+        ['สาม'],
+      );
+    });
   });
 }

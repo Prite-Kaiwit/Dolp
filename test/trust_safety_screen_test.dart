@@ -88,6 +88,38 @@ void main() {
     },
   );
 
+  testWidgets('a blocked member is offered to block back, not to unblock', (
+    tester,
+  ) async {
+    appState.currentUser = appState.userById('user_01')!;
+    appState.blockUser('user_03');
+    addTearDown(() {
+      appState.currentUser = appState.userById('user_01')!;
+      appState.unblockUser('user_03');
+    });
+    await tester.pumpWidget(
+      const MaterialApp(home: PublicUserProfileScreen(userId: 'user_03')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('ตัวเลือกเพิ่มเติม'));
+    await tester.pumpAndSettle();
+    expect(find.text('ปลดบล็อก'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 300));
+    await tester.pumpAndSettle();
+
+    appState.currentUser = appState.userById('user_03')!;
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PublicUserProfileScreen(key: ValueKey('back'), userId: 'user_01'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('ตัวเลือกเพิ่มเติม'));
+    await tester.pumpAndSettle();
+    expect(find.text('ปลดบล็อก'), findsNothing);
+    expect(find.text('บล็อก'), findsOneWidget);
+  });
+
   testWidgets('public profile hides phone and area and exposes trust details', (
     tester,
   ) async {
@@ -110,7 +142,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('ผู้ใช้ทดสอบ'), findsOneWidget);
-    expect(find.text('ยืนยันเบอร์โทรศัพท์แล้ว'), findsOneWidget);
+    expect(find.text('ยืนยันเบอร์โทรแล้ว'), findsOneWidget);
     expect(find.text('3 รายการสำเร็จ'), findsOneWidget);
     expect(find.text('0991234567'), findsNothing);
     expect(find.text('ที่อยู่ส่วนตัว'), findsNothing);

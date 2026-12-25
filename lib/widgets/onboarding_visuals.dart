@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'sea_motion.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart' show LatLng;
 
@@ -12,6 +13,7 @@ import '../theme/app_theme.dart';
 import '../utils/distance.dart';
 import 'osm_tile_layer.dart';
 import 'product_image.dart';
+import '../utils/thai_format.dart';
 
 enum MapPinKind { home, item, spot }
 
@@ -31,16 +33,18 @@ class MapPin extends StatelessWidget {
         ? AppColors.deepNavy
         : AppColors.oceanBlue;
     final inner = size * 0.74;
-    return SizedBox(
-      width: size,
-      height: height,
-      child: CustomPaint(
-        painter: _PinPainter(color),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Padding(
-            padding: EdgeInsets.only(top: (size - inner) / 2),
-            child: SizedBox.square(dimension: inner, child: _content(inner)),
+    return RipplePin(
+      child: SizedBox(
+        width: size,
+        height: height,
+        child: CustomPaint(
+          painter: _PinPainter(color),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: EdgeInsets.only(top: (size - inner) / 2),
+              child: SizedBox.square(dimension: inner, child: _content(inner)),
+            ),
           ),
         ),
       ),
@@ -113,11 +117,11 @@ class OnboardingVisual extends StatelessWidget {
   Widget build(BuildContext context) {
     return IgnorePointer(
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppRadius.large),
         child: DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(AppRadius.large),
             border: Border.all(color: AppColors.grayLine),
           ),
           child: LayoutBuilder(
@@ -361,7 +365,7 @@ class _Chip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppRadius.large),
         boxShadow: _cardShadow,
       ),
       child: Row(
@@ -372,7 +376,7 @@ class _Chip extends StatelessWidget {
           Text(
             label,
             style: const TextStyle(
-              fontSize: 12,
+              fontSize: AppFont.tiny,
               fontWeight: FontWeight.w600,
               color: AppColors.deepNavy,
             ),
@@ -395,7 +399,7 @@ class _RadiusChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
         color: selected ? AppColors.oceanBlue : AppColors.white,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(AppRadius.large),
         border: Border.all(
           color: selected ? AppColors.oceanBlue : AppColors.grayLine,
         ),
@@ -404,7 +408,7 @@ class _RadiusChip extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 12,
+          fontSize: AppFont.tiny,
           fontWeight: FontWeight.w700,
           color: selected ? AppColors.white : AppColors.deepNavy,
         ),
@@ -419,7 +423,7 @@ class _ProductPeek extends StatelessWidget {
   const _ProductPeek({required this.product});
 
   String get _priceLabel => switch (product.type) {
-    ListingType.sell => '฿${product.price.toStringAsFixed(0)}',
+    ListingType.sell => formatBaht(product.price),
     ListingType.trade => 'แลกเปลี่ยน',
     ListingType.donate => 'แจกฟรี',
   };
@@ -431,13 +435,13 @@ class _ProductPeek extends StatelessWidget {
       padding: const EdgeInsets.all(8),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
         boxShadow: _cardShadow,
       ),
       child: Row(
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(AppRadius.small),
             child: SizedBox.square(
               dimension: 48,
               child: ProductImage.forProduct(product),
@@ -454,7 +458,7 @@ class _ProductPeek extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: AppFont.small,
                     fontWeight: FontWeight.w600,
                     color: AppColors.deepNavy,
                   ),
@@ -464,7 +468,7 @@ class _ProductPeek extends StatelessWidget {
                   _priceLabel,
                   maxLines: 1,
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: AppFont.body,
                     fontWeight: FontWeight.w800,
                     color: AppColors.oceanBlue,
                   ),
@@ -482,7 +486,7 @@ class _ProductPeek extends StatelessWidget {
           Text(
             '${km.toStringAsFixed(1)} กม.',
             style: const TextStyle(
-              fontSize: 12,
+              fontSize: AppFont.tiny,
               color: AppColors.graySecondary,
             ),
           ),
@@ -504,7 +508,7 @@ class _MeetupCard extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
         boxShadow: _cardShadow,
       ),
       child: Column(
@@ -523,7 +527,7 @@ class _MeetupCard extends StatelessWidget {
                 child: Text(
                   'ข้อเสนอนัดรับ',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: AppFont.tiny,
                     fontWeight: FontWeight.w600,
                     color: AppColors.graySecondary,
                   ),
@@ -533,7 +537,7 @@ class _MeetupCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                   color: AppColors.successPale,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(AppRadius.large),
                 ),
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
@@ -547,7 +551,7 @@ class _MeetupCard extends StatelessWidget {
                     Text(
                       'ยอมรับแล้ว',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: AppFont.tiny,
                         fontWeight: FontWeight.w700,
                         color: AppColors.successDark,
                       ),
@@ -563,7 +567,7 @@ class _MeetupCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 14,
+              fontSize: AppFont.body,
               fontWeight: FontWeight.w700,
               color: AppColors.deepNavy,
             ),
@@ -574,7 +578,10 @@ class _MeetupCard extends StatelessWidget {
               'เสาร์นี้ 14:00 น. · ชำระเงินสดตอนรับของ',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: AppColors.graySecondary),
+              style: TextStyle(
+                fontSize: AppFont.tiny,
+                color: AppColors.graySecondary,
+              ),
             ),
           ],
         ],

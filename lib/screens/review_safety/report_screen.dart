@@ -87,7 +87,7 @@ class _ReportScreenState extends State<ReportScreen> {
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
                 color: AppColors.error.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppRadius.medium),
                 border: Border.all(
                   color: AppColors.error.withValues(alpha: 0.3),
                 ),

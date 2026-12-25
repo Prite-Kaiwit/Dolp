@@ -151,29 +151,35 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             children: [
               _buildSectionTitle('ประเภทประกาศ'),
               const SizedBox(height: 8),
-              SegmentedButton<ListingType>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: ListingType.sell, label: Text('ขาย')),
-                  ButtonSegment(
-                    value: ListingType.trade,
-                    label: Text('แลกเปลี่ยน'),
-                  ),
-                  ButtonSegment(
-                    value: ListingType.donate,
-                    label: Text('บริจาค'),
-                  ),
-                ],
-                selected: {_listingType},
-                onSelectionChanged: (selection) =>
-                    setState(() => _listingType = selection.first),
+              SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<ListingType>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(value: ListingType.sell, label: Text('ขาย')),
+                    ButtonSegment(
+                      value: ListingType.trade,
+                      label: Text('แลกเปลี่ยน'),
+                    ),
+                    ButtonSegment(
+                      value: ListingType.donate,
+                      label: Text('ส่งต่อฟรี'),
+                    ),
+                  ],
+                  selected: {_listingType},
+                  onSelectionChanged: (selection) =>
+                      setState(() => _listingType = selection.first),
+                ),
               ),
               const SizedBox(height: 20),
               _buildSectionTitle('รูปภาพสินค้า'),
               const SizedBox(height: 4),
               const Text(
                 'เลือกได้สูงสุด $kMaxListingImages รูป แตะรูปเพื่อตั้งเป็นรูปปก',
-                style: TextStyle(color: AppColors.graySecondary, fontSize: 12),
+                style: TextStyle(
+                  color: AppColors.graySecondary,
+                  fontSize: AppFont.tiny,
+                ),
               ),
               const SizedBox(height: 8),
               SizedBox(
@@ -188,14 +194,6 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   ],
                 ),
               ),
-              if (_images.length < kMinListingImages)
-                const Padding(
-                  padding: EdgeInsets.only(top: 4),
-                  child: Text(
-                    'กรุณาเลือกรูปสินค้าอย่างน้อย 1 รูป',
-                    style: TextStyle(color: AppColors.error, fontSize: 12),
-                  ),
-                ),
               const SizedBox(height: 20),
               _buildSectionTitle('ชื่อสินค้า'),
               const SizedBox(height: 6),
@@ -271,10 +269,10 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: AppColors.successPale,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(AppRadius.medium),
                   ),
                   child: const Text(
-                    'ฟรี · ไม่มีค่าใช้จ่าย',
+                    'ผู้รับไม่ต้องจ่ายเงิน',
                     style: TextStyle(
                       color: AppColors.listingDonate,
                       fontWeight: FontWeight.bold,
@@ -289,12 +287,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 key: const ValueKey('listing-category'),
                 isExpanded: true,
                 initialValue: _selectedCategory,
-                decoration: InputDecoration(
-                  hintText: 'เลือกหมวดหมู่',
-                  errorText: _selectedCategory == null
-                      ? 'กรุณาเลือกหมวดหมู่'
-                      : null,
-                ),
+                decoration: const InputDecoration(hintText: 'เลือกหมวดหมู่'),
                 items: _categories
                     .map(
                       (category) => DropdownMenuItem(
@@ -349,7 +342,10 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   padding: EdgeInsets.only(top: 6),
                   child: Text(
                     'นัดรับในที่ปลอดภัย และอย่ากรอกที่อยู่จริงในชื่อหรือรายละเอียดประกาศ',
-                    style: TextStyle(color: AppColors.warning, fontSize: 12),
+                    style: TextStyle(
+                      color: AppColors.warning,
+                      fontSize: AppFont.tiny,
+                    ),
                   ),
                 ),
               const SizedBox(height: 16),
@@ -376,11 +372,18 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                 decoration: InputDecoration(
                   hintText: 'อธิบายสภาพสินค้า ตำหนิ และรายละเอียดที่จำเป็น',
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(AppRadius.medium),
                   ),
                 ),
               ),
               const SizedBox(height: 24),
+              if (_missing.isNotEmpty) ...[
+                Text(
+                  'ยังขาด ${_missing.join(' ')}',
+                  style: const TextStyle(color: AppColors.graySecondary),
+                ),
+                const SizedBox(height: 10),
+              ],
               SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -390,7 +393,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   child: Text(
                     _isEditing ? 'บันทึกการแก้ไข' : 'เผยแพร่ประกาศ',
                     style: const TextStyle(
-                      fontSize: 16,
+                      fontSize: AppFont.strong,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -415,7 +418,7 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             children: [
               const Text('เข้าสู่ระบบก่อนลงประกาศ'),
               const SizedBox(height: 12),
-              ElevatedButton(
+              FilledButton(
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
@@ -431,15 +434,13 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
 
   Widget _buildSectionTitle(String title) => Text(
     title,
-    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: AppFont.body),
   );
 
   Widget _pickupChip(PickupType type, String label) {
     return ChoiceChip(
       label: Text(label),
       selected: _pickupType == type,
-      showCheckmark: false,
-      selectedColor: AppColors.aquaPale,
       onSelected: (_) => setState(() => _pickupType = type),
     );
   }
@@ -454,14 +455,14 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
         width: 100,
         margin: const EdgeInsets.only(right: 10),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(AppRadius.medium),
           border: Border.all(
             color: isCover ? AppColors.oceanBlue : AppColors.grayLine,
             width: isCover ? 2 : 1,
           ),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(11),
+          borderRadius: BorderRadius.circular(AppRadius.medium),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -510,12 +511,28 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
                   )
                 : const Icon(Icons.add_photo_alternate_outlined),
             const SizedBox(height: 4),
-            const Text('เพิ่มรูป', style: TextStyle(fontSize: 12)),
+            const Text('เพิ่มรูป', style: TextStyle(fontSize: AppFont.tiny)),
           ],
         ),
       ),
     );
   }
+
+  /// What the form still needs before it can be published.
+  List<String> get _missing => [
+    if (_images.length < kMinListingImages) 'รูปสินค้า',
+    if (validateListingTitle(_titleController.text) != null) 'ชื่อสินค้า',
+    if (_listingType == ListingType.sell &&
+        validateListingPrice(_priceController.text) != null)
+      'ราคา',
+    if (_listingType == ListingType.trade &&
+        validateTradeRequest(_tradeForController.text) != null)
+      'สิ่งที่อยากแลก',
+    if (_selectedCategory == null) 'หมวดหมู่',
+    if (_location.exactLocation == null ||
+        _location.locationLabel.trim().isEmpty)
+      'ตำแหน่งสินค้า',
+  ];
 
   bool get _isFormValid {
     if (validateListingTitle(_titleController.text) != null ||
@@ -712,7 +729,7 @@ class _CoverBadge extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: AppColors.oceanBlue,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(AppRadius.small),
       ),
       child: const Padding(
         padding: EdgeInsets.symmetric(horizontal: 5, vertical: 3),
@@ -720,7 +737,7 @@ class _CoverBadge extends StatelessWidget {
           'รูปปก',
           style: TextStyle(
             color: Colors.white,
-            fontSize: 10,
+            fontSize: AppFont.tiny,
             fontWeight: FontWeight.bold,
           ),
         ),

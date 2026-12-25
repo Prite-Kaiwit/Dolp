@@ -210,6 +210,30 @@ void main() {
       expect(order.agreedTime, agreement.scheduledAt);
       expect(appState.sharedAddressForOrder(order.id), isNotEmpty);
       expect(appState.conversationForOrder(order.id)?.id, conversation.id);
+
+      // Meeting again at another time moves the open order along.
+      final later = DateTime.now().add(const Duration(days: 3));
+      expect(
+        appState.proposeMeetup(
+          conversationId: conversation.id,
+          pickupType: PickupType.suggestedSpot,
+          placeLabel: 'หน้าตลาด',
+          scheduledAt: later,
+        ),
+        isNull,
+      );
+      final again = appState.meetupAgreements.last;
+      OrderModel current() =>
+          appState.orders.firstWhere((item) => item.id == order.id);
+      expect(current().agreedTime, agreement.scheduledAt);
+      appState.currentUser = appState.userById('user_03')!;
+      expect(appState.respondMeetup(again.id, accept: true), isNull);
+      expect(current().agreedTime, later);
+      expect(current().agreedPlaceLabel, 'หน้าตลาด');
+      expect(current().meetupId, again.id);
+      expect(current().pickupType, PickupType.suggestedSpot);
+
+      appState.signInVerifiedPhone('0800000001');
       expect(appState.cancelOrder(order.id, 'cleanup'), isNull);
     },
   );

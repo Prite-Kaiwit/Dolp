@@ -11,25 +11,32 @@ import '../../models/product.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/distance.dart';
+import '../../utils/shop_hours.dart';
+import '../../utils/thai_time.dart';
+import '../../widgets/app_parts.dart';
 import '../../widgets/brand_logo.dart';
 import '../../widgets/custom_search_bar.dart';
-import '../../widgets/info_banner.dart';
 import '../../widgets/nearby_products_map.dart';
 import '../../widgets/product_card.dart';
+import '../../widgets/shop_front_card.dart';
 import '../order/cart_screen.dart';
 import '../profile/notifications_screen.dart';
-import 'product_detail_screen.dart';
+import '../profile/shop_profile_screen.dart';
 import 'search_filter_screen.dart';
 
 class HomeFeedScreen extends StatefulWidget {
-  const HomeFeedScreen({super.key});
+  /// Source of "now" for shop opening status; defaults to [DateTime.now].
+  final DateTime Function()? clock;
+
+  const HomeFeedScreen({super.key, this.clock});
 
   @override
   State<HomeFeedScreen> createState() => _HomeFeedScreenState();
 }
 
 class _HomeFeedScreenState extends State<HomeFeedScreen> {
-  static const _filters = ['ทั้งหมด', 'ขาย', 'แลกเปลี่ยน', 'บริจาค/ส่งต่อฟรี'];
+  static const _filters = ['ทั้งหมด', 'ขาย', 'แลกเปลี่ยน', 'ส่งต่อฟรี'];
 
   String _selectedFilter = _filters.first;
   double _selectedRadiusKm = kDefaultRadiusKm;
@@ -42,269 +49,137 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
     return ListenableBuilder(
       listenable: appState,
       builder: (context, _) {
-        final selectedType = _listingTypeFor(_selectedFilter);
         final products = appState.productsNearby(
           radiusKm: _selectedRadiusKm,
-          type: selectedType,
+          type: _listingTypeFor(_selectedFilter),
         );
-        final unreadNotifs = appState.unreadNotificationCount;
+        final now = (widget.clock ?? DateTime.now)();
+        final openShops = appState.shopsNearby(
+          radiusKm: _selectedRadiusKm,
+          openNowOnly: true,
+          now: now,
+        );
+        final listed = !_showMap && products.isNotEmpty;
 
-        return Scaffold(
-          appBar: AppBar(
-            automaticallyImplyLeading: false,
-            title: Row(
-              children: [
-                const BrandLogo(size: 40),
-                const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          appName,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.oceanBlue,
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.aquaPale,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'ชุมชนใกล้คุณ',
-                            style: TextStyle(
-                              color: AppColors.deepNavy,
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      appState.isLoggedIn
-                          ? 'สวัสดี, ${appState.currentUser.name}'
-                          : 'ผู้เยี่ยมชม (Guest)',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.graySecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            actions: [
-              if (appState.isLoggedIn)
-                Stack(
-                  children: [
-                    IconButton(
-                      icon: const Icon(
-                        Icons.notifications_outlined,
-                        color: AppColors.deepNavy,
-                      ),
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => const NotificationsScreen(),
-                        ),
-                      ),
-                    ),
-                    if (unreadNotifs > 0)
-                      Positioned(
-                        top: 8,
-                        right: 8,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: const BoxDecoration(
-                            color: AppColors.error,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Text(
-                            '$unreadNotifs',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 9,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              Stack(
-                children: [
+        // Back closes the map first, but only while this tab is on screen.
+        return PopScope(
+          canPop: !_showMap || !Visibility.of(context),
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _showMap && Visibility.of(this.context)) {
+              setState(() => _showMap = false);
+            }
+          },
+          child: Scaffold(
+            appBar: AppBar(
+              automaticallyImplyLeading: false,
+              toolbarHeight: MediaQuery.textScalerOf(
+                context,
+              ).scale(60).clamp(60.0, 88.0),
+              titleSpacing: 18,
+              title: _areaButton(appState),
+              actions: [
+                if (appState.isLoggedIn)
                   IconButton(
-                    icon: const Icon(
-                      Icons.shopping_bag_outlined,
-                      color: AppColors.deepNavy,
+                    tooltip: appState.unreadNotificationCount > 0
+                        ? 'การแจ้งเตือนใหม่ ${appState.unreadNotificationCount}'
+                        : 'การแจ้งเตือน',
+                    onPressed: () => _open(const NotificationsScreen()),
+                    icon: Badge(
+                      smallSize: 8,
+                      backgroundColor: AppColors.error,
+                      isLabelVisible: appState.unreadNotificationCount > 0,
+                      child: const Icon(Icons.notifications_outlined),
                     ),
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const CartScreen(),
+                  ),
+                IconButton(
+                  tooltip: 'ตะกร้า',
+                  onPressed: () => _open(const CartScreen()),
+                  icon: Badge.count(
+                    count: appState.cartItems.length,
+                    backgroundColor: AppColors.oceanBlue,
+                    isLabelVisible: appState.cartItems.isNotEmpty,
+                    child: const Icon(Icons.shopping_bag_outlined),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ),
+            body: RefreshIndicator(
+              color: AppColors.oceanBlue,
+              onRefresh: () async {
+                await Future<void>.delayed(const Duration(milliseconds: 300));
+                if (mounted) setState(() {});
+              },
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
+                    sliver: SliverToBoxAdapter(
+                      child: CustomSearchBar(
+                        readOnly: true,
+                        onTap: () => _open(const SearchFilterScreen()),
                       ),
                     ),
                   ),
-                  if (appState.cartItems.isNotEmpty)
-                    Positioned(
-                      top: 8,
-                      right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: AppColors.aquaPale,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Text(
-                          '${appState.cartItems.length}',
-                          style: const TextStyle(
-                            color: AppColors.deepNavy,
-                            fontSize: 9,
-                            fontWeight: FontWeight.bold,
+                  if (openShops.isNotEmpty)
+                    SliverToBoxAdapter(child: _buildOpenShops(openShops, now)),
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SectionHeading(
+                            'ของใกล้คุณ',
+                            actionLabel: _showMap
+                                ? 'ดูเป็นรายการ'
+                                : 'ดูบนแผนที่',
+                            onAction: () =>
+                                setState(() => _showMap = !_showMap),
                           ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(width: 6),
-            ],
-          ),
-          body: RefreshIndicator(
-            color: AppColors.oceanBlue,
-            onRefresh: () async {
-              await Future<void>.delayed(const Duration(milliseconds: 300));
-              if (mounted) setState(() {});
-            },
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              children: [
-                CustomSearchBar(
-                  readOnly: true,
-                  onTap: _openSearch,
-                  onFilterTap: _openSearch,
-                ),
-                const SizedBox(height: 16),
-                InfoBanner(onLearnMore: _showSafetyInfoSheet),
-                const SizedBox(height: 16),
-                _buildAreaSelector(appState),
-                if (appState.isLocationApproximate) ...[
-                  const SizedBox(height: 8),
-                  _buildApproximateLocationNotice(appState),
-                ],
-                const SizedBox(height: 16),
-                _buildRadiusOptions(),
-                const SizedBox(height: 14),
-                SizedBox(
-                  height: 36,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    children: _filters.map((filter) {
-                      final isSelected = _selectedFilter == filter;
-                      return Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(filter),
-                          selected: isSelected,
-                          selectedColor: AppColors.aquaPale,
-                          backgroundColor: AppColors.grayBg,
-                          labelStyle: TextStyle(
-                            color: AppColors.deepNavy,
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.normal,
-                            fontSize: 12,
-                          ),
-                          showCheckmark: false,
-                          onSelected: (_) =>
-                              setState(() => _selectedFilter = filter),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'ใกล้คุณ (${products.length})',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.deepNavy,
-                      ),
-                    ),
-                    SegmentedButton<bool>(
-                      showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment<bool>(
-                          value: false,
-                          icon: Icon(Icons.view_list_outlined),
-                          label: Text('รายการ'),
-                        ),
-                        ButtonSegment<bool>(
-                          value: true,
-                          icon: Icon(Icons.map_outlined),
-                          label: Text('แผนที่'),
-                        ),
-                      ],
-                      selected: {_showMap},
-                      onSelectionChanged: (selection) =>
-                          setState(() => _showMap = selection.first),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (_showMap)
-                  NearbyProductsMap(
-                    products: products,
-                    userLocation: appState.currentLocation,
-                    radiusKm: _selectedRadiusKm,
-                  )
-                else if (products.isEmpty)
-                  _buildEmptyState()
-                else
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                      childAspectRatio: productCardGridAspectRatio(
-                        MediaQuery.textScalerOf(context),
-                      ),
-                    ),
-                    itemCount: products.length,
-                    itemBuilder: (context, index) {
-                      final nearby = products[index];
-                      return ProductCard(
-                        nearbyProduct: nearby,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => ProductDetailScreen(
-                              product: nearby.product,
-                              nearbyDistanceKm: nearby.distanceKm,
+                          const SizedBox(height: 4),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: [
+                                for (final filter in _filters)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      label: Text(filter),
+                                      selected: _selectedFilter == filter,
+                                      onSelected: (_) => setState(
+                                        () => _selectedFilter = filter,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        ],
+                      ),
+                    ),
                   ),
-                const SizedBox(height: 24),
-              ],
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                    sliver: listed
+                        ? SliverList.builder(
+                            itemCount: productRowCount(products.length),
+                            itemBuilder: (_, index) =>
+                                ProductRow(products: products, index: index),
+                          )
+                        : SliverToBoxAdapter(
+                            child: _showMap
+                                ? NearbyProductsMap(
+                                    products: products,
+                                    userLocation: appState.currentLocation,
+                                    radiusKm: _selectedRadiusKm,
+                                  )
+                                : _buildEmptyState(),
+                          ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -312,123 +187,95 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
     );
   }
 
-  Widget _buildAreaSelector(AppState appState) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () {
-        if (!appState.isLoggedIn) {
-          _openLogin();
-        } else {
-          _showAreaPicker(appState);
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.grayLine),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.near_me_outlined, color: AppColors.oceanBlue),
-            const SizedBox(width: 8),
-            const Text(
-              'ใกล้ฉัน',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.bold,
-                color: AppColors.deepNavy,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                appState.isLocationApproximate
-                    ? 'พื้นที่โดยประมาณ'
-                    : appState.currentUser.homeLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.end,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.graySecondary,
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              color: AppColors.graySecondary,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  void _open(Widget screen) =>
+      Navigator.push<void>(context, MaterialPageRoute(builder: (_) => screen));
 
-  Widget _buildApproximateLocationNotice(AppState appState) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: AppColors.aquaPale,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.info_outline_rounded,
-            size: 18,
-            color: AppColors.oceanBlue,
-          ),
-          const SizedBox(width: 8),
-          const Expanded(
-            child: Text(
-              'ใช้ตำแหน่งโดยประมาณ',
-              style: TextStyle(fontSize: 12, color: AppColors.deepNavy),
-            ),
-          ),
-          TextButton(
-            onPressed: () {
-              if (!appState.isLoggedIn) {
-                _openLogin();
-              } else {
-                _showAreaPicker(appState);
-              }
-            },
-            child: const Text('ตั้งพื้นที่ของคุณ'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRadiusOptions() {
+  /// Where the member is looking and how far, in one place. Tap to change.
+  Widget _areaButton(AppState appState) {
+    final approximate = appState.isLocationApproximate;
     return Row(
       children: [
-        const Text(
-          'รัศมี',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.bold,
-            color: AppColors.deepNavy,
+        const BrandLogo(size: 38),
+        const SizedBox(width: 10),
+        Expanded(
+          child: InkWell(
+            key: const ValueKey('home-area'),
+            borderRadius: BorderRadius.circular(AppRadius.small),
+            onTap: () => _showAreaPicker(appState),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        approximate
+                            ? 'ตั้งพื้นที่ของคุณ'
+                            : appState.currentUser.homeLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: AppFont.strong),
+                      ),
+                    ),
+                    const Icon(Icons.keyboard_arrow_down_rounded, size: 22),
+                  ],
+                ),
+                Text(
+                  'ของในระยะ ${_selectedRadiusKm.toInt()} กม.'
+                  '${approximate ? ' จากตำแหน่งโดยประมาณ' : ''}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: AppFont.small,
+                    fontWeight: FontWeight.normal,
+                    color: AppColors.graySecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Wrap(
-            spacing: 6,
-            children: kRadiusOptionsKm.map((radius) {
-              final selected = radius == _selectedRadiusKm;
-              return ChoiceChip(
-                label: Text('${radius.toInt()} กม.'),
-                selected: selected,
-                showCheckmark: false,
-                labelStyle: TextStyle(fontSize: 11, color: AppColors.deepNavy),
-                selectedColor: AppColors.aquaPale,
-                onSelected: (_) => setState(() => _selectedRadiusKm = radius),
-              );
-            }).toList(),
+      ],
+    );
+  }
+
+  Widget _buildOpenShops(List<NearbyShop> shops, DateTime now) {
+    final thaiTime = toThaiTime(now);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 6),
+          child: SectionHeading(
+            'ร้านที่เปิดอยู่ตอนนี้',
+            actionLabel: 'ดูทั้งหมด',
+            onAction: () => _open(
+              SearchFilterScreen(startWithOpenShops: true, clock: widget.clock),
+            ),
+          ),
+        ),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Row(
+            children: [
+              for (final (index, nearby) in shops.take(10).indexed) ...[
+                if (index > 0) const SizedBox(width: 22),
+                ShopStripItem(
+                  name: nearby.shop.displayName,
+                  avatarUrl: nearby.shop.avatarUrl,
+                  status: shopStatus(nearby.shop.shop!, thaiTime),
+                  place: formatDistanceShort(nearby.distanceKm),
+                  goods: nearby.matchingListings,
+                  onTap: () => _open(
+                    ShopProfileScreen(
+                      shopUserId: nearby.shop.id,
+                      clock: widget.clock,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ],
@@ -436,41 +283,21 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
   }
 
   Widget _buildEmptyState() {
-    final nextRadii = kRadiusOptionsKm
+    final nextRadius = kRadiusOptionsKm
         .where((radius) => radius > _selectedRadiusKm)
-        .toList();
-    final nextRadius = nextRadii.isEmpty ? null : nextRadii.first;
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
-      child: Column(
-        children: [
-          const Icon(
-            Icons.location_searching_rounded,
-            size: 44,
-            color: AppColors.graySecondary,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            nextRadius == null
-                ? 'ไม่มีสินค้าในพื้นที่นี้'
-                : 'ยังไม่มีสินค้าในรัศมี ${_selectedRadiusKm.toInt()} กม.',
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: AppColors.graySecondary,
-              fontSize: 14,
-            ),
-          ),
-          if (nextRadius != null) ...[
-            const SizedBox(height: 10),
-            OutlinedButton(
+        .firstOrNull;
+    return EmptyNote(
+      icon: Icons.location_searching_rounded,
+      title: nextRadius == null
+          ? 'ไม่มีสินค้าในพื้นที่นี้'
+          : 'ยังไม่มีสินค้าในรัศมี ${_selectedRadiusKm.toInt()} กม.',
+      action: nextRadius == null
+          ? null
+          : FilledButton(
+              style: softButtonStyle,
               onPressed: () => setState(() => _selectedRadiusKm = nextRadius),
               child: const Text('ขยายรัศมี'),
             ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -480,169 +307,182 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
         return ListingType.sell;
       case 'แลกเปลี่ยน':
         return ListingType.trade;
-      case 'บริจาค/ส่งต่อฟรี':
+      case 'ส่งต่อฟรี':
         return ListingType.donate;
       default:
         return null;
     }
   }
 
-  void _openSearch() {
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => const SearchFilterScreen()),
-    );
-  }
-
-  void _openLogin() {
-    Navigator.push(
-      context,
-      MaterialPageRoute<void>(builder: (_) => const LoginScreen()),
-    );
-  }
-
   Future<void> _showAreaPicker(AppState appState) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      showDragHandle: true,
       builder: (sheetContext) => _AreaPickerSheet(
-        onSelect: (location, label) {
-          appState.updateCurrentUserArea(
-            latitude: location.lat,
-            longitude: location.lng,
-            label: label,
-          );
+        radiusKm: _selectedRadiusKm,
+        currentLabel: appState.currentUser.homeLabel,
+        // A guest has no account to keep an area on.
+        canSetArea: appState.isLoggedIn,
+        onLogin: () {
+          Navigator.pop(sheetContext);
+          _open(const LoginScreen());
+        },
+        onSave: (radiusKm, area) {
+          setState(() => _selectedRadiusKm = radiusKm);
+          if (area != null) {
+            appState.updateCurrentUserArea(
+              latitude: area.location.lat,
+              longitude: area.location.lng,
+              label: area.label,
+            );
+          }
           Navigator.pop(sheetContext);
         },
-      ),
-    );
-  }
-
-  void _showSafetyInfoSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'นัดรับและซื้อขายอย่างระมัดระวัง',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-                color: AppColors.deepNavy,
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'พูดคุยรายละเอียดและตกลงสถานที่นัดรับกับอีกฝ่ายก่อนเดินทาง '
-              'เลือกจุดสาธารณะที่เหมาะสม ตรวจสอบสินค้าก่อนชำระเงิน '
-              'และอย่าแชร์ข้อมูลส่วนตัวในที่สาธารณะ',
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.5,
-                color: AppColors.graySecondary,
-              ),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('เข้าใจแล้ว'),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
 }
 
 class _AreaPickerSheet extends StatefulWidget {
-  final void Function(GeoLocation location, String label) onSelect;
+  final double radiusKm;
+  final String currentLabel;
+  final bool canSetArea;
+  final VoidCallback onLogin;
 
-  const _AreaPickerSheet({required this.onSelect});
+  /// [area] is null when only the distance changed.
+  final void Function(double radiusKm, CommunityArea? area) onSave;
+
+  const _AreaPickerSheet({
+    required this.radiusKm,
+    required this.currentLabel,
+    required this.canSetArea,
+    required this.onLogin,
+    required this.onSave,
+  });
 
   @override
   State<_AreaPickerSheet> createState() => _AreaPickerSheetState();
 }
 
 class _AreaPickerSheetState extends State<_AreaPickerSheet> {
-  CommunityArea? _selectedArea;
+  late double _radiusKm = widget.radiusKm;
+  late CommunityArea? _selectedArea = kDemoCommunityAreas
+      .where((area) => widget.canSetArea && area.label == widget.currentLabel)
+      .firstOrNull;
   bool _isLoading = false;
   String? _error;
 
   @override
   Widget build(BuildContext context) {
     return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-        child: ListView(
-          shrinkWrap: true,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'เลือกพื้นที่ใกล้ฉัน',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _isLoading ? null : _useCurrentLocation,
-              icon: _isLoading
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.my_location_rounded),
-              label: Text(
-                _isLoading ? 'กำลังค้นหาตำแหน่ง...' : 'ใช้ตำแหน่งปัจจุบัน',
-              ),
-            ),
-            if (_error != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
-                  _error!,
-                  style: const TextStyle(color: AppColors.error, fontSize: 12),
-                ),
-              ),
-            const SizedBox(height: 8),
-            RadioGroup<CommunityArea>(
-              groupValue: _selectedArea,
-              onChanged: (value) => setState(() => _selectedArea = value),
-              child: Column(
-                children: kDemoCommunityAreas
-                    .map(
-                      (area) => RadioListTile<CommunityArea>(
-                        value: area,
-                        title: Text(area.label),
-                        activeColor: AppColors.oceanBlue,
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              onPressed: _selectedArea == null
-                  ? null
-                  : () => widget.onSelect(
-                      _selectedArea!.location,
-                      _selectedArea!.label,
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                children: [
+                  const SectionHeading('ดูของในระยะ'),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final radius in kRadiusOptionsKm)
+                        ChoiceChip(
+                          label: Text('${radius.toInt()} กม.'),
+                          selected: radius == _radiusKm,
+                          onSelected: (_) => setState(() => _radiusKm = radius),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  const SectionHeading('จากพื้นที่'),
+                  const SizedBox(height: 6),
+                  if (widget.canSetArea)
+                    ..._areaOptions()
+                  else ...[
+                    const Text(
+                      'ตอนนี้ใช้ตำแหน่งโดยประมาณ '
+                      'เข้าสู่ระบบเพื่อตั้งพื้นที่ของคุณเอง',
+                      style: TextStyle(color: AppColors.graySecondary),
                     ),
-              child: const Text('บันทึกพื้นที่'),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                        onPressed: widget.onLogin,
+                        child: const Text('เข้าสู่ระบบ'),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+              child: FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
+                onPressed: () => widget.onSave(
+                  _radiusKm,
+                  _selectedArea?.label == widget.currentLabel
+                      ? null
+                      : _selectedArea,
+                ),
+                child: const Text('ใช้พื้นที่นี้'),
+              ),
             ),
           ],
         ),
       ),
     );
   }
+
+  List<Widget> _areaOptions() => [
+    FilledButton.icon(
+      style: softButtonStyle,
+      onPressed: _isLoading ? null : _useCurrentLocation,
+      icon: _isLoading
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.my_location_rounded),
+      label: Text(_isLoading ? 'กำลังค้นหาตำแหน่ง...' : 'ใช้ตำแหน่งปัจจุบัน'),
+    ),
+    if (_error != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          _error!,
+          style: const TextStyle(
+            color: AppColors.error,
+            fontSize: AppFont.small,
+          ),
+        ),
+      ),
+    RadioGroup<CommunityArea>(
+      groupValue: _selectedArea,
+      onChanged: (value) => setState(() => _selectedArea = value),
+      child: Column(
+        children: [
+          for (final area in kDemoCommunityAreas)
+            RadioListTile<CommunityArea>(
+              value: area,
+              title: Text(area.label),
+              contentPadding: EdgeInsets.zero,
+              activeColor: AppColors.oceanBlue,
+            ),
+        ],
+      ),
+    ),
+  ];
 
   Future<void> _useCurrentLocation() async {
     setState(() {
@@ -674,9 +514,12 @@ class _AreaPickerSheetState extends State<_AreaPickerSheet> {
         ),
       );
       if (!mounted) return;
-      widget.onSelect(
-        GeoLocation(position.latitude, position.longitude),
-        'ตำแหน่งปัจจุบัน',
+      widget.onSave(
+        _radiusKm,
+        CommunityArea(
+          label: 'ตำแหน่งปัจจุบัน',
+          location: GeoLocation(position.latitude, position.longitude),
+        ),
       );
     } on LocationServiceDisabledException {
       if (mounted) setState(() => _error = 'กรุณาเปิดบริการตำแหน่งของอุปกรณ์');

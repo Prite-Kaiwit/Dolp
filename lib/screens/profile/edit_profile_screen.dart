@@ -1,15 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/avatar_image.dart';
+import '../../utils/photo_picker.dart';
 import '../auth/location_permission_screen.dart';
-
-/// Picks one photo; returns its bytes or null when cancelled. Tests inject a
-/// fake instead of the platform picker.
-typedef AvatarPicker = Future<Uint8List?> Function(ImageSource source);
 
 /// Edits the signed-in member's name, photo and home area.
 class EditProfileScreen extends StatefulWidget {
@@ -39,40 +35,9 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     super.dispose();
   }
 
-  Future<Uint8List?> _pickWithPlugin(ImageSource source) async {
-    final file = await ImagePicker().pickImage(
-      source: source,
-      maxWidth: 256,
-      maxHeight: 256,
-      imageQuality: 80,
-    );
-    return file?.readAsBytes();
-  }
-
   Future<void> _changePhoto() async {
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('เลือกจากคลังรูป'),
-              onTap: () => Navigator.pop(context, ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('ถ่ายรูป'),
-              onTap: () => Navigator.pop(context, ImageSource.camera),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (source == null) return;
     try {
-      final bytes = await (widget.pickAvatar ?? _pickWithPlugin)(source);
+      final bytes = await askForAvatarPhoto(context, pick: widget.pickAvatar);
       if (!mounted || bytes == null) return;
       setState(() {
         _newAvatar = avatarDataUri(bytes);
@@ -134,7 +99,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         : avatarImage(avatar),
                     child: Text(
                       user.name.isEmpty ? '?' : user.name.characters.first,
-                      style: const TextStyle(fontSize: 32),
+                      style: const TextStyle(fontSize: AppFont.figure),
                     ),
                   ),
                   Positioned(
@@ -144,7 +109,10 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       key: const ValueKey('edit-profile-photo'),
                       tooltip: 'เปลี่ยนรูปโปรไฟล์',
                       onPressed: _changePhoto,
-                      icon: const Icon(Icons.photo_camera_outlined),
+                      icon: const Icon(
+                        Icons.photo_camera_outlined,
+                        color: AppColors.white,
+                      ),
                     ),
                   ),
                 ],

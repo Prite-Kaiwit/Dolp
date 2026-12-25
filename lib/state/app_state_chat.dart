@@ -116,8 +116,51 @@ extension AppStateChat on AppState {
             (conversation.buyerId == userId ? conversation.unreadCount : 0);
 
   List<ChatConversation> get conversationsForCurrentUser => isLoggedIn
-      ? conversations.where(_isConversationParticipant).toList()
+      ? conversations
+            .where(
+              (chat) => _isConversationParticipant(chat) && !_isEmptied(chat),
+            )
+            .toList()
       : const [];
+
+  /// Deleted by this member, with nothing written since.
+  bool _isEmptied(ChatConversation conversation) =>
+      (conversation.clearedByUser[currentUser.id] ?? 0) > 0 &&
+      visibleMessagesOf(
+        conversation,
+      ).every((message) => message.type == ChatMessageType.system);
+
+  /// The messages this member has not deleted, after any safety tip.
+  List<ChatMessage> visibleMessagesOf(ChatConversation conversation) {
+    var cleared = conversation.clearedByUser[currentUser.id] ?? 0;
+    if (cleared == 0) return conversation.messages;
+    return [
+      for (final message in conversation.messages)
+        if (message.type == ChatMessageType.system || cleared-- <= 0) message,
+    ];
+  }
+
+  /// Deletes a chat for the signed-in member only. The other member keeps it,
+  /// and it comes back here, without the old messages, once either writes.
+  String? deleteConversation(String conversationId) {
+    final sessionError = _expireSuspendedSession();
+    if (sessionError != null) return sessionError;
+    final conversation = isLoggedIn
+        ? _participantConversation(conversationId)
+        : null;
+    if (conversation == null) return 'ไม่พบบทสนทนาหรือคุณไม่มีสิทธิ์ลบ';
+    final index = conversations.indexOf(conversation);
+    conversations[index] = conversation.copyWith(
+      clearedByUser: {
+        ...conversation.clearedByUser,
+        currentUser.id: conversation.messages
+            .where((message) => message.type != ChatMessageType.system)
+            .length,
+      },
+    );
+    markConversationRead(conversationId);
+    return null;
+  }
 
   UserModel? conversationPeer(ChatConversation conversation) {
     final peerId = currentUser.id == conversation.buyerId
@@ -201,6 +244,99 @@ extension AppStateChat on AppState {
     }
     _appendChatMessage(conversation, ChatMessageType.text, trimmed);
     return null;
+  }
+
+  /// Whether the signed-in member may take [message] back now.
+  bool canUnsend(ChatConversation conversation, ChatMessage message) =>
+      _unsendProblem(conversation, message) == null;
+
+  String? _unsendProblem(ChatConversation conversation, ChatMessage message) {
+    if (!isLoggedIn ||
+        !_isConversationParticipant(conversation) ||
+        message.senderId != currentUser.id) {
+      return 'ยกเลิกได้เฉพาะข้อความของคุณ';
+    }
+    if (message.isSystemPrompt ||
+        (message.type != ChatMessageType.text &&
+            message.type != ChatMessageType.image)) {
+      return 'ยกเลิกได้เฉพาะข้อความและรูป';
+    }
+    // What a blocked member wrote stays as it was, for reports.
+    if (areUsersBlocked(conversation.buyerId, conversation.sellerId)) {
+      return 'ยกเลิกข้อความไม่ได้เนื่องจากผู้ใช้บล็อกกัน';
+    }
+    if (_clock().difference(message.timestamp) > kUnsendWindow) {
+      return 'ยกเลิกได้ภายใน ${kUnsendWindow.inHours} ชั่วโมงหลังส่ง';
+    }
+    return null;
+  }
+
+  /// Removes the content of one of the member's own messages for both
+  /// members. Returns null only once the server has it that way.
+  ///
+  /// One at a time, each saved on its own: firestore.rules can check only one
+  /// changed message per save.
+  Future<String?> unsendMessage(String conversationId, String messageId) async {
+    while (_unsending != null) {
+      await _unsending;
+    }
+    final done = Completer<void>();
+    _unsending = done.future;
+    try {
+      return await _unsendNow(conversationId, messageId);
+    } finally {
+      _unsending = null;
+      done.complete();
+    }
+  }
+
+  Future<String?> _unsendNow(String conversationId, String messageId) async {
+    const offline =
+        'ยังเชื่อมต่อไม่ได้ อีกฝ่ายอาจยังเห็นข้อความนี้ กรุณาลองใหม่อีกครั้ง';
+    const patience = Duration(seconds: 10);
+    final sessionError = _expireSuspendedSession();
+    if (sessionError != null) return sessionError;
+    try {
+      await flush().timeout(patience);
+    } on TimeoutException {
+      return offline;
+    }
+    final conversation = _participantConversation(conversationId);
+    final at =
+        conversation?.messages.indexWhere((item) => item.id == messageId) ?? -1;
+    if (conversation == null || at == -1) return 'ไม่พบข้อความนี้';
+    final problem = _unsendProblem(conversation, conversation.messages[at]);
+    if (problem != null) return problem;
+
+    final messages = List<ChatMessage>.of(conversation.messages);
+    messages[at] = messages[at].unsent();
+    conversations[conversations.indexOf(conversation)] = conversation.copyWith(
+      messages: messages,
+      unsentIndex: at,
+      lastMessage: at == messages.length - 1 ? kUnsentMessageLabel : null,
+    );
+    notifyListeners();
+    try {
+      await flush().timeout(patience);
+    } on TimeoutException {
+      return offline;
+    }
+    final store = _store;
+    if (!_initialized || store is! FirestorePersistenceStore) return null;
+    final stored = jsonList(
+      store.serverCopy('conversations', conversationId)?['messages'],
+    ).map(jsonObject).where((item) => item['id'] == messageId).firstOrNull;
+    if (stored?['type'] == ChatMessageType.unsent.name) return null;
+    // Refused, or a reload crossed with the save: read what is really there,
+    // which is also what the other member sees.
+    await reloadFromStore();
+    final now = conversations
+        .where((item) => item.id == conversationId)
+        .expand((item) => item.messages)
+        .where((item) => item.id == messageId)
+        .firstOrNull;
+    if (now?.type == ChatMessageType.unsent) return null;
+    return 'ยกเลิกข้อความไม่สำเร็จ อีกฝ่ายยังเห็นข้อความนี้อยู่';
   }
 
   String? sendImageMessage(String conversationId, Uint8List bytes) {
@@ -366,6 +502,7 @@ extension AppStateChat on AppState {
       createdAt: agreement.createdAt,
       respondedAt: DateTime.now(),
     );
+    if (accept) _moveOpenOrdersTo(agreement, conversation);
     _appendChatMessage(
       conversation,
       ChatMessageType.system,
@@ -380,6 +517,28 @@ extension AppStateChat on AppState {
       refId: conversation.id,
     );
     return null;
+  }
+
+  /// An order already under way follows the newly agreed time and place.
+  void _moveOpenOrdersTo(
+    MeetupAgreement agreement,
+    ChatConversation conversation,
+  ) {
+    for (final (index, order) in orders.indexed) {
+      if (order.status != OrderStatus.pending ||
+          order.handedOverAt != null ||
+          order.buyerId != conversation.buyerId ||
+          order.sellerId != conversation.sellerId ||
+          !order.items.any((item) => item.productId == agreement.productId)) {
+        continue;
+      }
+      orders[index] = order.copyWith(
+        pickupType: agreement.pickupType,
+        agreedPlaceLabel: agreement.placeLabel,
+        agreedTime: agreement.scheduledAt,
+        meetupId: agreement.id,
+      );
+    }
   }
 
   MeetupAgreement? activeAgreementFor(String conversationId) {

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'sea_motion.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -79,10 +80,12 @@ class _NearbyProductsMapState extends State<NearbyProductsMap> {
                       height: 48,
                       child: GestureDetector(
                         onTap: () => _showProduct(context, nearby),
-                        child: const Icon(
-                          Icons.location_on,
-                          color: AppColors.oceanBlue,
-                          size: 38,
+                        child: const RipplePin(
+                          child: Icon(
+                            Icons.location_on,
+                            color: AppColors.oceanBlue,
+                            size: 38,
+                          ),
                         ),
                       ),
                     ),
@@ -122,7 +125,7 @@ class _NearbyProductsMapState extends State<NearbyProductsMap> {
                 ),
               ),
             ),
-          const Positioned(left: 8, bottom: 8, child: _MapAttribution()),
+          const Positioned(left: 8, bottom: 8, child: MapAttribution()),
         ],
       ),
     );
@@ -139,7 +142,7 @@ class _NearbyProductsMapState extends State<NearbyProductsMap> {
         child: ListTile(
           contentPadding: const EdgeInsets.all(16),
           leading: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppRadius.small),
             child: SizedBox(
               width: 56,
               height: 56,
@@ -148,7 +151,7 @@ class _NearbyProductsMapState extends State<NearbyProductsMap> {
           ),
           title: Text(nearby.product.title),
           subtitle: Text(
-            '${formatDistance(nearby.distanceKm)} · ${nearby.product.locationLabel}',
+            '${formatDistance(nearby.distanceKm)}  ${nearby.product.locationLabel}',
           ),
           onTap: () {
             Navigator.pop(sheetContext);
@@ -232,29 +235,8 @@ class _PublicLocationPreviewState extends State<PublicLocationPreview> {
                 child: Center(child: Text('โหลดแผนที่ไม่ได้')),
               ),
             ),
-          const Positioned(left: 8, bottom: 8, child: _MapAttribution()),
+          const Positioned(left: 8, bottom: 8, child: MapAttribution()),
         ],
-      ),
-    );
-  }
-}
-
-class _MapAttribution extends StatelessWidget {
-  const _MapAttribution();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-        child: Text(
-          '© OpenStreetMap contributors',
-          style: TextStyle(fontSize: 10, color: AppColors.deepNavy),
-        ),
       ),
     );
   }

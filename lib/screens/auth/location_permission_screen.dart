@@ -171,7 +171,10 @@ class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
           children: [
             const Text(
               'เลือกพื้นที่เพื่อดูประกาศใกล้คุณ',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              style: TextStyle(
+                fontSize: AppFont.heading,
+                fontWeight: FontWeight.bold,
+              ),
             ),
             const SizedBox(height: 8),
             const Text(
@@ -200,7 +203,10 @@ class _LocationPermissionScreenState extends State<LocationPermissionScreen> {
               const SizedBox(height: 8),
               Text(
                 _locationError!,
-                style: const TextStyle(color: AppColors.error, fontSize: 12),
+                style: const TextStyle(
+                  color: AppColors.error,
+                  fontSize: AppFont.tiny,
+                ),
               ),
             ],
             const SizedBox(height: 20),

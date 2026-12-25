@@ -140,7 +140,7 @@ class SettingsScreen extends StatelessWidget {
   static String _alertSummary(AppState appState, String userId) {
     final subscription = appState.areaAlertSubscriptionFor(userId);
     if (!subscription.enabled) return 'ปิดอยู่';
-    return 'เปิด · รัศมี ${subscription.radiusKm.toStringAsFixed(0)} กม.';
+    return 'เปิด รัศมี ${subscription.radiusKm.toStringAsFixed(0)} กม.';
   }
 }
 
@@ -152,13 +152,12 @@ class _SectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+      padding: const EdgeInsets.fromLTRB(16, 22, 16, 2),
       child: Text(
         title,
         style: const TextStyle(
-          fontSize: 13,
-          fontWeight: FontWeight.w600,
-          color: AppColors.graySecondary,
+          fontSize: AppFont.strong,
+          fontWeight: FontWeight.bold,
         ),
       ),
     );

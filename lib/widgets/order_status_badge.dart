@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/order.dart';
+import '../models/product.dart';
 import '../theme/app_theme.dart';
 
 class OrderStatusBadge extends StatelessWidget {
@@ -20,13 +21,13 @@ class OrderStatusBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
       ),
       child: Text(
         status.title,
         style: TextStyle(
           color: foreground,
-          fontSize: 11,
+          fontSize: AppFont.tiny,
           fontWeight: FontWeight.bold,
         ),
       ),
@@ -34,39 +35,32 @@ class OrderStatusBadge extends StatelessWidget {
   }
 }
 
+/// Tag on a photo saying the listing is a swap or a giveaway.
 class ListingTypeBadge extends StatelessWidget {
-  final String label;
-  final bool isTrade;
-  final bool isDonate;
+  final ListingType type;
 
-  const ListingTypeBadge({
-    super.key,
-    required this.label,
-    this.isTrade = false,
-    this.isDonate = false,
-  });
+  const ListingTypeBadge({super.key, required this.type});
 
   @override
-  Widget build(BuildContext context) {
-    final background = isDonate
-        ? AppColors.listingDonate
-        : isTrade
-        ? AppColors.listingExchange
-        : AppColors.listingSale;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(12),
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(AppRadius.small),
+    ),
+    child: Text(
+      type.label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: switch (type) {
+          ListingType.sell => AppColors.listingSale,
+          ListingType.trade => AppColors.listingExchange,
+          ListingType.donate => AppColors.listingDonate,
+        },
+        fontSize: AppFont.small,
+        fontWeight: FontWeight.bold,
       ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: AppColors.white,
-          fontSize: 11,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }

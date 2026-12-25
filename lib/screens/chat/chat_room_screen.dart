@@ -12,11 +12,13 @@ import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/distance.dart';
 import '../../utils/meetup_sharing.dart';
+import '../../widgets/delete_chat_dialog.dart';
 import '../../widgets/product_image.dart';
 import '../../widgets/safety_tips_sheet.dart';
 import '../../widgets/shop_badge.dart';
 import 'meetup_options_screen.dart';
 import '../profile/public_user_profile_screen.dart';
+import '../../utils/thai_format.dart';
 
 class ChatRoomScreen extends StatefulWidget {
   final ChatConversation conversation;
@@ -38,7 +40,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final ImagePicker _imagePicker = ImagePicker();
-  final List<String> _quickResponses = const [
+  static const _buyerQuestions = [
     'สินค้านี้ยังอยู่ไหมครับ?',
     'สะดวกนัดรับที่จุดสาธารณะในพื้นที่ไหมครับ?',
     'ของแท้ สภาพตามรูปเลยใช่ไหมครับ?',
@@ -86,7 +88,42 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     _scrollToBottom();
   }
 
+  Future<void> _offerUnsend(ChatMessage message) async {
+    final appState = AppState();
+    final conversation = appState.conversations.firstWhere(
+      (item) => item.id == widget.conversation.id,
+      orElse: () => widget.conversation,
+    );
+    if (appState.canUnsend(conversation, message)) {
+      final chosen = await showModalBottomSheet<bool>(
+        context: context,
+        builder: (context) => SafeArea(
+          child: ListTile(
+            leading: const Icon(Icons.undo_rounded, color: AppColors.error),
+            title: const Text('ยกเลิกข้อความ'),
+            subtitle: const Text('หายทั้งสองฝั่ง แต่อีกฝ่ายอาจอ่านไปแล้ว'),
+            onTap: () => Navigator.pop(context, true),
+          ),
+        ),
+      );
+      if (chosen != true || !mounted) return;
+    }
+    final error = await appState.unsendMessage(conversation.id, message.id);
+    if (error != null && mounted) _showMessage(error);
+  }
+
+  Future<void> _deleteChat(ChatConversation conversation) async {
+    final deleted = await confirmDeleteChat(context, conversation);
+    if (deleted && mounted) Navigator.pop(context);
+  }
+
+  String? _sentId;
   void _scrollToBottom() {
+    _sentId = AppState().conversations
+        .firstWhere((c) => c.id == widget.conversation.id)
+        .messages
+        .last
+        .id;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
@@ -128,6 +165,12 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             .firstOrNull;
         final agreement = appState.activeAgreementFor(conversation.id);
         final blocked = appState.isBlocked(peerUserId);
+        final messages = appState.visibleMessagesOf(conversation);
+        final me = appState.currentUser;
+        // A shop answers with its own messages; a buyer asks about the goods.
+        final shortcuts = me.id == conversation.sellerId
+            ? (me.isShop ? me.quickReplies : const <String>[])
+            : (conversation.isShopInquiry ? const <String>[] : _buyerQuestions);
 
         return Scaffold(
           appBar: AppBar(
@@ -159,7 +202,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                               child: Text(
                                 peerName,
                                 style: const TextStyle(
-                                  fontSize: 15,
+                                  fontSize: AppFont.strong,
                                   fontWeight: FontWeight.bold,
                                 ),
                                 overflow: TextOverflow.ellipsis,
@@ -175,7 +218,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                           const Text(
                             'สอบถามร้านค้า',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: AppFont.tiny,
                               color: AppColors.graySecondary,
                             ),
                           ),
@@ -215,6 +258,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     _showMessage(error ?? 'บล็อกผู้ใช้แล้ว');
                   } else if (value == 'safety') {
                     showSafetyTipsSheet(context, force: true);
+                  } else if (value == 'delete') {
+                    _deleteChat(conversation);
                   }
                 },
                 itemBuilder: (_) => [
@@ -226,7 +271,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     value: 'report',
                     child: Text('รายงานผู้ใช้'),
                   ),
-                  if (!appState.isBlocked(peerUserId))
+                  if (!appState.hasBlocked(peerUserId))
                     const PopupMenuItem(
                       value: 'block',
                       child: Text('บล็อกผู้ใช้'),
@@ -236,6 +281,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       value: 'safety',
                       child: Text('คำแนะนำก่อนนัดรับ'),
                     ),
+                  const PopupMenuItem(value: 'delete', child: Text('ลบแชท')),
                 ],
               ),
             ],
@@ -249,12 +295,36 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   child: ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(16),
-                    itemCount: conversation.messages.length,
-                    itemBuilder: (context, index) => _buildMessageBubble(
-                      conversation.messages[index],
-                      peerName,
-                      peerAvatar,
-                    ),
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) {
+                      final message = messages[index];
+                      final bubble = _buildMessageBubble(
+                        message,
+                        peerName,
+                        peerAvatar,
+                      );
+                      if (message.id != _sentId ||
+                          MediaQuery.disableAnimationsOf(context)) {
+                        return bubble;
+                      }
+                      return TweenAnimationBuilder<double>(
+                        key: ValueKey(message.id),
+                        tween: Tween(begin: 0, end: 1),
+                        duration: const Duration(milliseconds: 340),
+                        curve: Curves.easeOutCubic,
+                        onEnd: () {
+                          if (_sentId == message.id) _sentId = null;
+                        },
+                        builder: (_, t, child) => Opacity(
+                          opacity: t,
+                          child: Transform.translate(
+                            offset: Offset(12, 22) * (1 - t),
+                            child: child,
+                          ),
+                        ),
+                        child: bubble,
+                      );
+                    },
                   ),
                 ),
                 if (blocked)
@@ -265,28 +335,34 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       style: TextStyle(color: AppColors.warningDark),
                     ),
                   ),
-                if (!blocked &&
-                    !conversation.isShopInquiry &&
-                    _quickResponses.isNotEmpty)
-                  SizedBox(
-                    height: 38,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      children: _quickResponses
-                          .map(
-                            (response) => Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: ActionChip(
-                                label: Text(
-                                  response,
-                                  style: const TextStyle(fontSize: 11),
+                if (!blocked && shortcuts.isNotEmpty)
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      children: [
+                        for (final text in shortcuts)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ActionChip(
+                              tooltip: text,
+                              label: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 240,
                                 ),
-                                onPressed: () => _sendMessage(response),
+                                child: Text(
+                                  text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: AppFont.small,
+                                  ),
+                                ),
                               ),
+                              onPressed: () => _sendMessage(text),
                             ),
-                          )
-                          .toList(),
+                          ),
+                      ],
                     ),
                   ),
                 if (!blocked) _buildInputBar(),
@@ -319,7 +395,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           Row(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppRadius.small),
                 child: SizedBox(
                   width: 48,
                   height: 48,
@@ -340,24 +416,24 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
-                        fontSize: 13,
+                        fontSize: AppFont.small,
                       ),
                     ),
                     Text(
                       conversation.productPrice == 0
                           ? 'ฟรี'
-                          : '฿${conversation.productPrice.toStringAsFixed(0)}',
+                          : formatBaht(conversation.productPrice),
                       style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         color: AppColors.oceanBlue,
-                        fontSize: 13,
+                        fontSize: AppFont.small,
                       ),
                     ),
                     if (distance != null)
                       Text(
                         formatDistance(distance),
                         style: const TextStyle(
-                          fontSize: 11,
+                          fontSize: AppFont.tiny,
                           color: AppColors.graySecondary,
                         ),
                       ),
@@ -382,14 +458,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: AppColors.successPale,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(AppRadius.small),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'นัดหมาย: ${agreement.placeLabel} · ${_formatDateTime(context, agreement.scheduledAt)}',
-                    style: const TextStyle(fontSize: 12),
+                    '${formatMeetingDay(agreement.scheduledAt)} '
+                    '${formatThaiClock(agreement.scheduledAt)} น. '
+                    'ที่${agreement.placeLabel}',
+                    style: const TextStyle(fontSize: AppFont.tiny),
                   ),
                   Align(
                     alignment: Alignment.centerRight,
@@ -464,7 +542,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                   ? Text(
                       'เหลือ $remaining ตัวอักษร',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: AppFont.tiny,
                         color: remaining < 0
                             ? AppColors.error
                             : AppColors.graySecondary,
@@ -474,7 +552,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               decoration: const InputDecoration(
                 hintText: 'พิมพ์ข้อความ...',
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.all(Radius.circular(22)),
+                  borderRadius: BorderRadius.all(
+                    Radius.circular(AppRadius.large),
+                  ),
                 ),
                 contentPadding: EdgeInsets.symmetric(
                   horizontal: 14,
@@ -513,14 +593,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: AppColors.grayBg,
-              borderRadius: BorderRadius.circular(12),
+              borderRadius: BorderRadius.circular(AppRadius.medium),
             ),
             child: Text(
               message.text,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: AppColors.graySecondary,
-                fontSize: 12,
+                fontSize: AppFont.tiny,
               ),
             ),
           ),
@@ -533,14 +613,22 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       return _buildMeetupMessage(message, isMe);
     }
 
+    final unsent = message.type == ChatMessageType.unsent;
     final content = switch (message.type) {
+      ChatMessageType.unsent => const Text(
+        kUnsentMessageLabel,
+        style: TextStyle(
+          color: AppColors.graySecondary,
+          fontSize: AppFont.small,
+        ),
+      ),
       ChatMessageType.image => _buildImageMessage(message),
       ChatMessageType.addressShare => _buildAddressMessage(message),
       _ => Text(
         message.text,
         style: TextStyle(
           color: isMe ? Colors.white : AppColors.deepNavy,
-          fontSize: 14,
+          fontSize: AppFont.body,
         ),
       ),
     };
@@ -560,24 +648,39 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
               onForegroundImageError: (_, _) {},
               child: Text(
                 peerName.isNotEmpty ? peerName[0] : 'U',
-                style: const TextStyle(fontSize: 10),
+                style: const TextStyle(fontSize: AppFont.tiny),
               ),
             ),
             const SizedBox(width: 8),
           ],
           Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: message.type == ChatMessageType.addressShare
-                    ? AppColors.success
-                    : isMe
-                    ? AppColors.oceanBlue
-                    : AppColors.grayBg,
-                borderRadius: BorderRadius.circular(16),
-                border: isMe ? null : Border.all(color: AppColors.grayLine),
+            child: GestureDetector(
+              onLongPress:
+                  isMe &&
+                      (message.type == ChatMessageType.text ||
+                          message.type == ChatMessageType.image)
+                  ? () => _offerUnsend(message)
+                  : null,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: unsent
+                      ? AppColors.white
+                      : message.type == ChatMessageType.addressShare
+                      ? AppColors.success
+                      : isMe
+                      ? AppColors.oceanBlue
+                      : AppColors.grayBg,
+                  borderRadius: BorderRadius.circular(AppRadius.medium),
+                  border: isMe && !unsent
+                      ? null
+                      : Border.all(color: AppColors.grayLine),
+                ),
+                child: content,
               ),
-              child: content,
             ),
           ),
         ],
@@ -626,16 +729,14 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                         ),
                         Text(
                           _statusLabel(agreement.status),
-                          style: const TextStyle(fontSize: 11),
+                          style: const TextStyle(fontSize: AppFont.tiny),
                         ),
                       ],
                     ),
                     const SizedBox(height: 8),
                     Text('วิธีรับ: ${agreement.pickupType.label}'),
                     Text('สถานที่: ${agreement.placeLabel}'),
-                    Text(
-                      'เวลา: ${_formatDateTime(context, agreement.scheduledAt)}',
-                    ),
+                    Text('เวลา: ${formatThaiDayTime(agreement.scheduledAt)}'),
                     if (agreement.note.isNotEmpty)
                       Text('หมายเหตุ: ${agreement.note}'),
                     if (canRespond) ...[
@@ -703,7 +804,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     children: [
       Text(
         message.text,
-        style: const TextStyle(color: Colors.white, fontSize: 14),
+        style: const TextStyle(color: Colors.white, fontSize: AppFont.body),
       ),
       TextButton.icon(
         onPressed: () async {
@@ -828,11 +929,6 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       case MeetupStatus.superseded:
         return 'มีข้อเสนอใหม่';
     }
-  }
-
-  String _formatDateTime(BuildContext context, DateTime date) {
-    final localizations = MaterialLocalizations.of(context);
-    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
   }
 
   void _showMessage(String message) {

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/order.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/avatar_image.dart';
 
 class RateReviewScreen extends StatefulWidget {
   final OrderModel order;
@@ -46,15 +47,20 @@ class _RateReviewScreenState extends State<RateReviewScreen> {
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            CircleAvatar(
-              radius: 36,
-              backgroundColor: AppColors.aquaPale,
-              child: Text(
-                revieweeName.isEmpty ? 'U' : revieweeName[0],
-                style: const TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.deepNavy,
+            // Centered, or the list would stretch the photo to full width.
+            Center(
+              child: CircleAvatar(
+                radius: 36,
+                backgroundColor: AppColors.aquaPale,
+                foregroundImage: avatarImage(reviewee?.avatarUrl ?? ''),
+                onForegroundImageError: (_, _) {},
+                child: Text(
+                  revieweeName.isEmpty ? 'U' : revieweeName[0],
+                  style: const TextStyle(
+                    fontSize: AppFont.figure,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.deepNavy,
+                  ),
                 ),
               ),
             ),
@@ -63,13 +69,13 @@ class _RateReviewScreenState extends State<RateReviewScreen> {
               revieweeName,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 18,
+                fontSize: AppFont.heading,
                 fontWeight: FontWeight.bold,
                 color: AppColors.deepNavy,
               ),
             ),
             Text(
-              'คำสั่งซื้อ ${widget.order.id}',
+              widget.order.items.first.title,
               textAlign: TextAlign.center,
               style: const TextStyle(color: AppColors.graySecondary),
             ),
@@ -85,6 +91,7 @@ class _RateReviewScreenState extends State<RateReviewScreen> {
                 final value = index + 1;
                 return IconButton(
                   iconSize: 38,
+                  tooltip: '$value ดาว',
                   onPressed: () => setState(() => _rating = value),
                   icon: Icon(
                     value <= _rating

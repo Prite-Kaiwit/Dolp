@@ -5,6 +5,10 @@ enum UserRole { guest, member, admin }
 
 enum AccountType { person, shop }
 
+/// Photo given to accounts that never picked one.
+const String kStockAvatarUrl =
+    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150';
+
 class UserModel {
   final String id;
   final String name;
@@ -29,6 +33,10 @@ class UserModel {
   final AccountType accountType;
   final ShopProfile? shop;
 
+  /// Answers a shop sends often. Kept with the phone number, never on the
+  /// public profile: only this member can read them.
+  final List<String> quickReplies;
+
   UserModel({
     required this.id,
     required this.name,
@@ -37,8 +45,7 @@ class UserModel {
     this.homeLat,
     this.homeLng,
     this.homeLabel = '',
-    this.avatarUrl =
-        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150',
+    this.avatarUrl = kStockAvatarUrl,
     this.rating = 4.9,
     this.reviewCount = 38,
     this.successfulDeals = 24,
@@ -49,6 +56,7 @@ class UserModel {
     this.authUid = '',
     this.accountType = AccountType.person,
     this.shop,
+    this.quickReplies = const [],
   }) : createdAt = createdAt ?? DateTime.now();
 
   /// True only for a shop account whose profile is complete; anything else
@@ -77,6 +85,7 @@ class UserModel {
     'authUid': authUid,
     'accountType': accountType.name,
     'shop': shop?.toJson(),
+    if (quickReplies.isNotEmpty) 'quickReplies': quickReplies,
   };
 
   factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
@@ -106,6 +115,10 @@ class UserModel {
     shop: json['shop'] is Map<String, dynamic>
         ? ShopProfile.fromJson(json['shop'] as Map<String, dynamic>)
         : null,
+    quickReplies: [
+      for (final item in jsonList(json['quickReplies']))
+        if (item is String) item,
+    ],
   );
 
   UserModel copyWith({
@@ -128,6 +141,7 @@ class UserModel {
     String? authUid,
     AccountType? accountType,
     ShopProfile? shop,
+    List<String>? quickReplies,
   }) {
     return UserModel(
       id: id ?? this.id,
@@ -150,6 +164,7 @@ class UserModel {
       authUid: authUid ?? this.authUid,
       accountType: accountType ?? this.accountType,
       shop: shop ?? this.shop,
+      quickReplies: quickReplies ?? this.quickReplies,
     );
   }
 }

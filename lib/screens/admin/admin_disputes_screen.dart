@@ -4,6 +4,8 @@ import '../../models/order.dart';
 import '../../models/report.dart';
 import '../../state/app_state.dart';
 import '../../widgets/admin_route_guard.dart';
+import '../../theme/app_theme.dart';
+import '../../utils/thai_format.dart';
 
 class AdminDisputesScreen extends StatefulWidget {
   const AdminDisputesScreen({super.key});
@@ -88,8 +90,8 @@ class _AdminDisputesScreenState extends State<AdminDisputesScreen>
           child: ListTile(
             title: Text(report.reason.label),
             subtitle: Text(
-              '${report.id} · ${report.status.label}\n'
-              '${reporter?.name ?? report.reporterId} → '
+              '${report.id}  ${report.status.label}\n'
+              '${reporter?.name ?? report.reporterId} รายงาน '
               '${target?.name ?? report.reportedUserId}',
             ),
             isThreeLine: true,
@@ -253,11 +255,11 @@ class _AdminDisputesScreenState extends State<AdminDisputesScreen>
         Text(report.detail),
         if (order != null) ...[
           const Divider(),
-          Text('ออเดอร์: ${order.id} · ${order.status.title}'),
+          Text('ออเดอร์: ${order.id}  ${order.status.title}'),
           for (final event in order.events)
             Text(
-              '${event.at.toLocal()} · ${appState.userById(event.actorId)?.name ?? event.actorId} · ${event.status.title}',
-              style: const TextStyle(fontSize: 11),
+              '${formatThaiDayTime(event.at)}  ${appState.userById(event.actorId)?.name ?? event.actorId}  ${event.status.title}',
+              style: const TextStyle(fontSize: AppFont.tiny),
             ),
         ],
         if (product != null) Text('สินค้า: ${product.title} (${product.id})'),

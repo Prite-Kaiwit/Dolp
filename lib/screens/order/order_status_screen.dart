@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
+import '../../widgets/sea_motion.dart';
 
 import '../../models/order.dart';
 import '../../models/product.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/meetup_sharing.dart';
-import '../../widgets/order_status_badge.dart';
+import '../../widgets/app_parts.dart';
+import '../../widgets/order_progress.dart';
 import '../../widgets/product_image.dart';
 import '../../widgets/safety_tips_sheet.dart';
 import '../chat/chat_room_screen.dart';
 import '../profile/public_user_profile_screen.dart';
 import '../review_safety/rate_review_screen.dart';
 import '../review_safety/report_screen.dart';
+import '../../utils/thai_format.dart';
 
 class OrderStatusScreen extends StatelessWidget {
   final String orderId;
@@ -21,289 +24,405 @@ class OrderStatusScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final appState = AppState();
-    return Scaffold(
-      appBar: AppBar(title: const Text('สถานะคำสั่งซื้อ')),
-      body: ListenableBuilder(
-        listenable: appState,
-        builder: (context, _) {
-          final order = appState.orders
-              .where((item) => item.id == orderId)
-              .firstOrNull;
-          if (order == null) {
-            return const Center(child: Text('ไม่พบคำสั่งซื้อนี้'));
-          }
-          final isBuyer = appState.currentUser.id == order.buyerId;
-          final isSeller = appState.currentUser.id == order.sellerId;
-          final otherUserId = isBuyer ? order.sellerId : order.buyerId;
-          final otherUser = appState.userById(otherUserId);
-          final isParticipant = isBuyer || isSeller;
-          final hasDisputeWindow =
-              order.status == OrderStatus.pending ||
-              (order.status == OrderStatus.completed &&
-                  order.completedAt != null &&
-                  DateTime.now().difference(order.completedAt!) <=
-                      const Duration(days: 7));
-          final participantsBlocked =
-              isParticipant && appState.isBlocked(otherUserId);
-          final canReview =
-              order.status == OrderStatus.completed &&
-              (isBuyer || isSeller) &&
-              !appState.hasReviewedOrder(order.id, appState.currentUser.id);
-          final sharedAddress = appState.sharedAddressForOrder(order.id);
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) {
+        final order = appState.orders
+            .where((item) => item.id == orderId)
+            .firstOrNull;
+        return Scaffold(
+          appBar: AppBar(title: const Text('สถานะคำสั่งซื้อ')),
+          body: order == null
+              ? const Center(child: Text('ไม่พบคำสั่งซื้อนี้'))
+              : SafeArea(child: _body(context, appState, order)),
+          bottomNavigationBar: order == null
+              ? null
+              : _mainAction(context, appState, order),
+        );
+      },
+    );
+  }
 
-          return SafeArea(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        order.id,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.deepNavy,
-                        ),
-                      ),
-                    ),
-                    OrderStatusBadge(status: order.status),
-                  ],
+  Widget _body(BuildContext context, AppState appState, OrderModel order) {
+    final isBuyer = appState.currentUser.id == order.buyerId;
+    final isSeller = appState.currentUser.id == order.sellerId;
+    final isParticipant = isBuyer || isSeller;
+    final otherUserId = isBuyer ? order.sellerId : order.buyerId;
+    final otherName =
+        appState.userById(otherUserId)?.displayName ?? otherUserId;
+    final hasDisputeWindow =
+        order.status == OrderStatus.pending ||
+        (order.status == OrderStatus.completed &&
+            order.completedAt != null &&
+            DateTime.now().difference(order.completedAt!) <=
+                const Duration(days: 7));
+    final sharedAddress = appState.sharedAddressForOrder(order.id);
+    final showProgress =
+        order.status == OrderStatus.pending ||
+        order.status == OrderStatus.completed;
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+      children: [
+        _hero(context, appState, order, isBuyer: isBuyer),
+        if (showProgress) ...[
+          const SizedBox(height: 22),
+          OrderProgress(current: _step(appState, order)),
+        ],
+        if (isParticipant && appState.isBlocked(otherUserId)) ...[
+          const SizedBox(height: 18),
+          const NoticeBox(
+            icon: Icons.info_outline_rounded,
+            text:
+                'ผู้ซื้อและผู้ขายบล็อกกัน ออเดอร์เดิมยังไม่ถูกยกเลิก '
+                'คุณยังยกเลิกหรือรายงานปัญหาได้',
+          ),
+        ],
+        if (sharedAddress != null) ...[
+          const SizedBox(height: 18),
+          NoticeBox(
+            icon: Icons.location_on_outlined,
+            text: 'ที่อยู่ที่ผู้ขายแชร์ในแชท\n$sharedAddress',
+            color: AppColors.successDark,
+            background: AppColors.successPale,
+          ),
+        ],
+        const SizedBox(height: 22),
+        for (final item in order.items) _item(order, item),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 12,
+          children: [
+            InkWell(
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => PublicUserProfileScreen(userId: otherUserId),
                 ),
-                const SizedBox(height: 16),
-                _buildTimeline(order),
-                const SizedBox(height: 12),
-                if (participantsBlocked)
-                  Card(
-                    color: AppColors.warningPale,
-                    child: const ListTile(
-                      leading: Icon(
-                        Icons.info_outline,
-                        color: AppColors.warningDark,
-                      ),
-                      title: Text('ผู้ซื้อและผู้ขายบล็อกกัน'),
-                      subtitle: Text(
-                        'ออเดอร์เดิมยังไม่ถูกยกเลิก คุณยังยกเลิกหรือรายงานปัญหาได้',
-                      ),
-                    ),
-                  ),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        InkWell(
-                          onTap: otherUser == null
-                              ? null
-                              : () => Navigator.push<void>(
-                                  context,
-                                  MaterialPageRoute<void>(
-                                    builder: (_) => PublicUserProfileScreen(
-                                      userId: otherUserId,
-                                    ),
-                                  ),
-                                ),
-                          child: Text(
-                            '${isBuyer ? 'ผู้ขาย' : 'ผู้ซื้อ'}: ${otherUser?.displayName ?? otherUserId}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.deepNavy,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          'วิธีชำระ: ${order.paymentMethod.label}',
-                          style: const TextStyle(
-                            color: AppColors.graySecondary,
-                          ),
-                        ),
-                        const Divider(height: 20),
-                        ...order.items.map(
-                          (item) => ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: SizedBox(
-                                width: 52,
-                                height: 52,
-                                child: ProductImage(
-                                  source: item.coverImage,
-                                  fallbackUrl: item.coverImage?.url ?? '',
-                                ),
-                              ),
-                            ),
-                            title: Text(item.title),
-                            subtitle: Text(
-                              item.listingType.name == 'donate'
-                                  ? 'ฟรี'
-                                  : '฿${item.price.toStringAsFixed(2)}',
-                            ),
-                          ),
-                        ),
-                        const Divider(height: 20),
-                        Text('ยอดรวม ฿${order.totalPrice.toStringAsFixed(2)}'),
-                        Text('ประเภทจุดรับ: ${order.pickupType.label}'),
-                        if (order.agreedPlaceLabel != null)
-                          Text('สถานที่: ${order.agreedPlaceLabel}'),
-                        if (order.agreedTime != null)
-                          Text(
-                            'เวลานัด: ${_formatDateTime(order.agreedTime!)}',
-                          ),
-                        if (order.cancelReason != null)
-                          Text(
-                            'เหตุผลยกเลิก: ${order.cancelReason}',
-                            style: const TextStyle(color: AppColors.error),
-                          ),
-                      ],
-                    ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Text(
+                  '${isBuyer ? 'ผู้ขาย' : 'ผู้ซื้อ'}: $otherName',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.oceanBlueDark,
                   ),
                 ),
-                if (sharedAddress != null) ...[
-                  const SizedBox(height: 8),
-                  Card(
-                    color: AppColors.successPale,
-                    child: ListTile(
-                      leading: const Icon(
-                        Icons.location_on_outlined,
-                        color: AppColors.successDark,
-                      ),
-                      title: const Text('ที่อยู่ที่ผู้ขายแชร์ในแชท'),
-                      subtitle: Text(sharedAddress),
-                      trailing: IconButton(
-                        tooltip: 'ไปแชท',
-                        onPressed: () => _openChat(context, appState, order.id),
-                        icon: const Icon(Icons.chat_outlined),
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () => _openChat(context, appState, order.id),
-                  icon: const Icon(Icons.chat_outlined),
-                  label: const Text('ไปแชท'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: () => showSafetyTipsSheet(context, force: true),
-                  icon: const Icon(Icons.shield_outlined),
-                  label: const Text('คำแนะนำก่อนนัดรับ'),
-                ),
-                if (order.meetupId != null &&
-                    order.agreedPlaceLabel != null &&
-                    order.agreedTime != null)
-                  OutlinedButton.icon(
-                    onPressed: () async =>
-                        shareOrderMeetupPlan(appState, order),
-                    icon: const Icon(Icons.share_outlined),
-                    label: const Text('แชร์แผนนัด'),
-                  ),
-                if (order.status == OrderStatus.pending && isSeller) ...[
-                  ElevatedButton(
-                    onPressed: () {
-                      final error = appState.markOrderHandedOver(order.id);
-                      _showResult(context, error, 'บันทึกการส่งมอบแล้ว');
-                    },
-                    child: const Text('ยืนยันส่งมอบ'),
-                  ),
-                  OutlinedButton(
-                    onPressed: () =>
-                        _showCancelDialog(context, appState, order),
-                    child: const Text('ยกเลิก'),
-                  ),
-                ],
-                if (order.status == OrderStatus.pending && isBuyer)
-                  ElevatedButton(
-                    onPressed: () =>
-                        _confirmReceipt(context, appState, order.id),
-                    child: const Text('ได้รับสินค้าแล้ว'),
-                  ),
-                if (order.status == OrderStatus.pending && isBuyer)
-                  OutlinedButton(
-                    onPressed: () =>
-                        _showCancelDialog(context, appState, order),
-                    child: const Text('ยกเลิก'),
-                  ),
-                if (hasDisputeWindow && isParticipant)
-                  OutlinedButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => ReportScreen(
-                          orderId: order.id,
-                          targetUserId: otherUserId,
-                          targetName: otherUser?.displayName ?? otherUserId,
-                        ),
-                      ),
-                    ),
-                    icon: const Icon(
-                      Icons.report_outlined,
-                      color: AppColors.error,
-                    ),
-                    label: const Text('รายงานปัญหา'),
-                  ),
-                if (canReview)
-                  ElevatedButton.icon(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => RateReviewScreen(order: order),
-                      ),
-                    ),
-                    icon: const Icon(Icons.star_outline),
-                    label: const Text('ให้คะแนน'),
-                  ),
-                if (order.status == OrderStatus.disputed)
-                  const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: Text(
-                      'รายงานปัญหานี้อยู่ระหว่างการตรวจสอบ',
-                      style: TextStyle(color: AppColors.warningDark),
-                    ),
-                  ),
-              ],
+              ),
             ),
-          );
-        },
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                order.items.length > 1
+                    ? 'รวม ${formatBaht(order.totalPrice)} '
+                          '${order.paymentMethod.label}'
+                    : 'จ่าย${order.paymentMethod.label}',
+                style: const TextStyle(color: AppColors.graySecondary),
+              ),
+            ),
+          ],
+        ),
+        const Divider(height: 24),
+        MenuRow(
+          plain: true,
+          icon: Icons.shield_outlined,
+          title: 'คำแนะนำก่อนนัดรับ',
+          onTap: () => showSafetyTipsSheet(context, force: true),
+        ),
+        if (hasDisputeWindow && isParticipant)
+          MenuRow(
+            plain: true,
+            icon: Icons.flag_outlined,
+            title: 'รายงานปัญหา',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => ReportScreen(
+                  orderId: order.id,
+                  targetUserId: otherUserId,
+                  targetName: otherName,
+                ),
+              ),
+            ),
+          ),
+        if (order.status == OrderStatus.pending && isParticipant)
+          MenuRow(
+            plain: true,
+            danger: true,
+            icon: Icons.close_rounded,
+            title: 'ยกเลิกคำสั่งซื้อ',
+            onTap: () => _showCancelDialog(context, appState, order),
+          ),
+        const SizedBox(height: 14),
+        Text(
+          'เลขที่ ${order.id}',
+          style: const TextStyle(
+            fontSize: AppFont.small,
+            color: AppColors.graySecondary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  static int _step(AppState appState, OrderModel order) {
+    if (order.status == OrderStatus.completed) {
+      return appState.hasReviewedOrder(order.id, appState.currentUser.id)
+          ? OrderProgress.steps.length
+          : 3;
+    }
+    return order.handedOverAt != null ? 2 : 1;
+  }
+
+  /// The one thing to know now: when and where to meet, or how it ended.
+  Widget _hero(
+    BuildContext context,
+    AppState appState,
+    OrderModel order, {
+    required bool isBuyer,
+  }) {
+    final time = order.agreedTime;
+    final (
+      Color background,
+      String? lead,
+      String headline,
+      String? detail,
+    ) = switch (order.status) {
+      OrderStatus.pending when order.isMeetupOverdue() => (
+        AppColors.warningPale,
+        'นัดไว้ ${formatThaiDay(time!)} ${formatThaiClock(time)} น.',
+        'เลยเวลานัดแล้ว',
+        '${isBuyer ? 'ได้ของแล้วกด "ได้รับสินค้าแล้ว"' : 'ส่งของแล้วกด "ยืนยันส่งมอบ"'} '
+            'ถ้ายังไม่ได้เจอกัน นัดใหม่ในแชทหรือยกเลิกได้',
+      ),
+      OrderStatus.pending when time != null => (
+        AppColors.aquaPale,
+        formatMeetingDay(time),
+        '${formatThaiClock(time)} น.',
+        null,
+      ),
+      OrderStatus.pending => (
+        AppColors.aquaPale,
+        null,
+        'ยังไม่ได้ตกลงเวลานัดรับ',
+        'คุยกันในแชทเพื่อเลือกวันและสถานที่',
+      ),
+      OrderStatus.completed => (
+        AppColors.successPale,
+        order.completedAt == null
+            ? null
+            : 'รับของแล้ว ${formatThaiDay(order.completedAt!)}',
+        'ซื้อขายสำเร็จ',
+        null,
+      ),
+      OrderStatus.cancelled => (
+        AppColors.grayBg,
+        order.cancelledAt == null ? null : formatThaiDay(order.cancelledAt!),
+        'ยกเลิกแล้ว',
+        order.cancelReason,
+      ),
+      OrderStatus.disputed => (
+        AppColors.warningPale,
+        null,
+        'กำลังตรวจสอบปัญหา',
+        'รายงานปัญหานี้อยู่ระหว่างการตรวจสอบ',
+      ),
+    };
+    final showPlace =
+        order.status == OrderStatus.pending ||
+        order.status == OrderStatus.disputed;
+    final action = FilledButton.styleFrom(
+      backgroundColor: AppColors.white,
+      foregroundColor: AppColors.oceanBlueDark,
+      minimumSize: const Size(0, 46),
+    );
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadius.sheet),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (lead != null)
+            Text(
+              lead,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color:
+                    order.status == OrderStatus.pending &&
+                        !order.isMeetupOverdue()
+                    ? AppColors.oceanBlueDark
+                    : AppColors.deepNavy,
+              ),
+            ),
+          Text(
+            headline,
+            style: TextStyle(
+              fontSize:
+                  order.status == OrderStatus.pending &&
+                      time != null &&
+                      !order.isMeetupOverdue()
+                  ? AppFont.figure
+                  : AppFont.title,
+              height: 1.3,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          if (detail != null) Text(detail),
+          if (showPlace) ...[
+            if (order.agreedPlaceLabel != null)
+              Text(
+                order.agreedPlaceLabel!,
+                style: const TextStyle(
+                  fontSize: AppFont.strong,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            Text(
+              order.pickupType.label,
+              style: const TextStyle(color: AppColors.graySecondary),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                style: action,
+                onPressed: () => _openChat(context, appState, order.id),
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 20),
+                label: Text(isBuyer ? 'แชทกับผู้ขาย' : 'แชทกับผู้ซื้อ'),
+              ),
+              if (order.meetupId != null &&
+                  order.agreedPlaceLabel != null &&
+                  order.agreedTime != null)
+                FilledButton.icon(
+                  style: action,
+                  onPressed: () async => shareOrderMeetupPlan(appState, order),
+                  icon: const Icon(Icons.ios_share_rounded, size: 20),
+                  label: const Text('แชร์แผนนัด'),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildTimeline(OrderModel order) {
-    final steps = [
-      ('ตกลงแล้ว', true),
-      ('นัดรับ', order.meetupId != null || order.agreedPlaceLabel != null),
-      ('รับของแล้ว', order.handedOverAt != null || order.completedAt != null),
-      ('รีวิว', order.status == OrderStatus.completed),
-    ];
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'ความคืบหน้า',
-              style: TextStyle(fontWeight: FontWeight.bold),
+  Widget _item(OrderModel order, OrderItemSnapshot item) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.medium),
+          child: SizedBox.square(
+            dimension: 68,
+            child: ProductImage(
+              source: item.coverImage,
+              fallbackUrl: item.coverImage?.url ?? '',
             ),
-            const SizedBox(height: 8),
-            for (final (label, done) in steps)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                child: Row(
-                  children: [
-                    Icon(
-                      done ? Icons.check_circle : Icons.radio_button_unchecked,
-                      size: 18,
-                      color: done ? AppColors.success : AppColors.graySecondary,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(label),
-                  ],
+          ),
+        ),
+        const SizedBox(width: 13),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                item.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Text(
+                item.listingType == ListingType.donate
+                    ? 'ฟรี'
+                    : formatBaht(item.price),
+                style: const TextStyle(
+                  fontSize: AppFont.strong,
+                  fontWeight: FontWeight.bold,
                 ),
               ),
-          ],
+            ],
+          ),
         ),
+      ],
+    ),
+  );
+
+  /// The next step for this member, always in the same place. Null when
+  /// there is nothing left to press.
+  Widget? _mainAction(
+    BuildContext context,
+    AppState appState,
+    OrderModel order,
+  ) {
+    final me = appState.currentUser.id;
+    final isBuyer = me == order.buyerId;
+    final isSeller = me == order.sellerId;
+    if (!isBuyer && !isSeller) return null;
+    final (
+      String? hint,
+      String? label,
+      VoidCallback? onPressed,
+    ) = switch (order.status) {
+      OrderStatus.pending when isBuyer => (
+        order.handedOverAt == null
+            ? 'กดเมื่อตรวจของและจ่ายเงินแล้ว'
+            : 'ผู้ขายแจ้งว่าส่งมอบแล้ว กดเมื่อได้รับของครบ',
+        'ได้รับสินค้าแล้ว',
+        () => _confirmReceipt(context, appState, order.id),
+      ),
+      OrderStatus.pending when order.handedOverAt == null => (
+        'กดเมื่อส่งของให้ผู้ซื้อแล้ว',
+        'ยืนยันส่งมอบ',
+        () => _showResult(
+          context,
+          appState.markOrderHandedOver(order.id),
+          'บันทึกการส่งมอบแล้ว',
+        ),
+      ),
+      OrderStatus.pending => ('ส่งมอบแล้ว รอผู้ซื้อยืนยันรับของ', null, null),
+      OrderStatus.completed when !appState.hasReviewedOrder(order.id, me) => (
+        null,
+        'ให้คะแนน',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => RateReviewScreen(order: order),
+          ),
+        ),
+      ),
+      _ => (null, null, null),
+    };
+    if (hint == null && label == null) return null;
+    return BottomActionBar(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (hint != null)
+            Text(
+              hint,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: AppFont.small,
+                color: AppColors.graySecondary,
+              ),
+            ),
+          if (label != null) ...[
+            if (hint != null) const SizedBox(height: 8),
+            FilledButton(
+              style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
+              onPressed: onPressed,
+              child: Text(label),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -332,6 +451,7 @@ class OrderStatusScreen extends StatelessWidget {
     );
     if (confirmed != true || !context.mounted) return;
     final error = appState.completeOrder(id);
+    if (error == null) celebrateDeal(context);
     _showResult(context, error, 'คำสั่งซื้อสำเร็จ');
   }
 
@@ -427,12 +547,5 @@ class OrderStatusScreen extends StatelessWidget {
     ScaffoldMessenger.of(
       context,
     ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  String _formatDateTime(DateTime value) {
-    final local = value.toLocal();
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '${local.day}/${local.month}/${local.year} $hour:$minute';
   }
 }

@@ -88,9 +88,9 @@ class _AdminUsersScreenState extends State<AdminUsersScreen> {
       subtitle: Text(
         [
           if (user.phone.isNotEmpty) user.phone,
-          user.role.name,
+          if (user.role != UserRole.admin) user.isShop ? 'ร้านค้า' : 'สมาชิก',
           if (user.isSuspended) 'ระงับ: ${user.suspensionReason ?? ''}',
-        ].join(' · '),
+        ].join('  '),
       ),
       trailing: user.role == UserRole.admin
           ? const Text('แอดมิน')

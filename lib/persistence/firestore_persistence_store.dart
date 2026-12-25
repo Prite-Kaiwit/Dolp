@@ -40,7 +40,13 @@ class FirestorePersistenceStore implements PersistenceStore {
   static const phoneAccountsCollection = 'phoneAccounts';
 
   /// User fields kept out of the public `users` documents.
-  static const privateUserFields = ['phone', 'homeLat', 'homeLng', 'homeLabel'];
+  static const privateUserFields = [
+    'phone',
+    'homeLat',
+    'homeLng',
+    'homeLabel',
+    'quickReplies',
+  ];
 
   /// Thai numbers are kept as 0XXXXXXXXX; Firebase tokens carry +66XXXXXXXXX.
   @visibleForTesting
@@ -138,6 +144,19 @@ class FirestorePersistenceStore implements PersistenceStore {
   /// What the server held when last read or written, in the same form; the
   /// listeners compare against this to spot changes made elsewhere.
   final Map<String, Map<String, String>> _seen = {};
+
+  /// A record as the server last held it, for checking that a change that
+  /// matters really arrived.
+  Map<String, dynamic>? serverCopy(String collection, String id) {
+    final json = _seen[collection]?[docId(id)];
+    return json == null ? null : jsonDecode(json) as Map<String, dynamic>;
+  }
+
+  /// Makes the data last returned by [load] what saves are compared with.
+  /// Until AppState really holds that data, a save must still be compared
+  /// with the older data, or it would undo and delete what others changed.
+  void Function()? _adoptLoaded;
+
   final _remoteChanges = StreamController<void>.broadcast();
   final List<StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>
   _subscriptions = [];
@@ -155,9 +174,15 @@ class FirestorePersistenceStore implements PersistenceStore {
 
   @override
   Stream<void> get remoteChanges {
-    if (_subscriptions.isEmpty) _listen();
+    // Listening starts with the first load, once it is known what this user
+    // may read: every refused listener costs a round trip.
+    _wantsChanges = true;
+    if (_loadedOnce && _subscriptions.isEmpty) _listen();
     return _remoteChanges.stream;
   }
+
+  bool _wantsChanges = false;
+  bool _loadedOnce = false;
 
   void _listen() {
     _listeningUid = _authUid();
@@ -182,7 +207,10 @@ class FirestorePersistenceStore implements PersistenceStore {
   /// Restarts the listeners when the signed-in user or the readable
   /// collections changed, so they follow what this user may read.
   Future<void> _relistenIfNeeded(Set<String> restrictedBefore) async {
-    if (_subscriptions.isEmpty) return;
+    if (_subscriptions.isEmpty) {
+      if (_wantsChanges) _listen();
+      return;
+    }
     if (_listeningUid == _authUid() &&
         setEquals(restrictedBefore, _restricted)) {
       return;
@@ -207,6 +235,24 @@ class FirestorePersistenceStore implements PersistenceStore {
       readersField,
       arrayContains: _authUid() ?? '-signed-out-',
     );
+  }
+
+  /// Marks what the rules would refuse this user, so it is never asked for.
+  /// Anything missed here is still found out by [_readCollection].
+  Future<void> _restrictUnlessAdmin() async {
+    if (_authUid() == null) return;
+    final phone = _authPhone();
+    if (phone != null) {
+      try {
+        final admin = await _db.collection('admins').doc(phone).get();
+        if (admin.exists) return;
+      } on FirebaseException {
+        return;
+      }
+    }
+    _restricted.addAll({...privateCollections, phoneAccountsCollection});
+    // Members read everyone's area alerts, to notify them of new listings.
+    if (phone != null) _restricted.remove('areaAlertSubscriptions');
   }
 
   /// Reads a whole collection, or only this user's documents when the rules
@@ -249,57 +295,89 @@ class FirestorePersistenceStore implements PersistenceStore {
         : jsonDecode(localRaw) as Map<String, dynamic>;
 
     final restrictedBefore = Set.of(_restricted);
+    var accessKnown = Future<void>.value();
     if (_restrictedUid != _authUid()) {
       // A different user (or an admin) may read more: try full reads again.
       _restricted.clear();
       _restrictedUid = _authUid();
+      accessKnown = _restrictUnlessAdmin();
     }
     final remote = <String, Map<String, Map<String, dynamic>>>{};
-    for (final name in _allCollections) {
-      try {
-        remote[name] = await _readCollection(name);
-      } on FirebaseException catch (error) {
-        throw FirebaseException(
-          plugin: error.plugin,
-          code: error.code,
-          message: 'reading $name: ${error.message}',
-        );
+    // All at once: one after another made every start wait for each reply.
+    Future<Map<String, Map<String, dynamic>>> readWhenKnown(String name) async {
+      if (privateCollections.contains(name) ||
+          name == phoneAccountsCollection) {
+        await accessKnown;
       }
+      return _readCollection(name);
     }
-    await _relistenIfNeeded(restrictedBefore);
-    _mergePhoneAccounts(remote);
+
+    final reads = Future.wait([
+      for (final name in _allCollections)
+        readWhenKnown(name).then(
+          (docs) => remote[name] = docs,
+          onError: (Object error, StackTrace stack) {
+            if (error is! FirebaseException) {
+              Error.throwWithStackTrace(error, stack);
+            }
+            throw FirebaseException(
+              plugin: error.plugin,
+              code: error.code,
+              message: 'reading $name: ${error.message}',
+            );
+          },
+        ),
+    ]);
+    try {
+      await reads;
+    } finally {
+      // Also after a failed read: a listener is what brings the data back
+      // once it can be read again.
+      _loadedOnce = true;
+      await _relistenIfNeeded(restrictedBefore);
+    }
+    final legacyUserIds = _mergePhoneAccounts(remote);
 
     // Empty database: keep local data (or seed data) and upload it on save.
     if (remote.values.every((docs) => docs.isEmpty)) {
+      _adoptLoaded = null;
+      _legacyUserIds.clear();
       _synced.clear();
       _seen.clear();
       // A local payload holding only device keys cannot rebuild the data.
       return localData.containsKey('users') ? localRaw : null;
     }
 
-    _synced
-      ..clear()
-      ..addAll({
-        for (final entry in remote.entries)
-          entry.key: {
-            for (final doc in entry.value.entries)
-              doc.key: _comparable(entry.key, doc.value),
-          },
-      });
-    _seen
-      ..clear()
-      ..addAll({
-        for (final entry in _synced.entries) entry.key: Map.of(entry.value),
-      });
-    _remoteReaders
-      ..clear()
-      ..addAll({
-        for (final name in privateCollections)
-          name: {
-            for (final doc in remote[name]!.entries)
-              doc.key: canonicalJson(doc.value[readersField]),
-          },
-      });
+    final synced = {
+      for (final entry in remote.entries)
+        entry.key: {
+          for (final doc in entry.value.entries)
+            doc.key: _comparable(entry.key, doc.value),
+        },
+    };
+    final readers = {
+      for (final name in privateCollections)
+        name: {
+          for (final doc in remote[name]!.entries)
+            doc.key: canonicalJson(doc.value[readersField]),
+        },
+    };
+    _adoptLoaded = () {
+      _legacyUserIds
+        ..clear()
+        ..addAll(legacyUserIds);
+      _synced
+        ..clear()
+        ..addAll(synced);
+      _seen
+        ..clear()
+        ..addAll({
+          for (final entry in synced.entries) entry.key: Map.of(entry.value),
+        });
+      _remoteReaders
+        ..clear()
+        ..addAll(readers);
+    };
 
     final data = <String, dynamic>{
       'schemaVersion': localData['schemaVersion'] ?? 1,
@@ -319,12 +397,13 @@ class FirestorePersistenceStore implements PersistenceStore {
   /// Puts each readable phone account back on its user record, so AppState
   /// sees this user's own phone and home (or everyone's, for an admin).
   /// Private fields still on legacy public documents are kept only for the
-  /// signed-in user's own profile, or for an admin.
-  void _mergePhoneAccounts(
+  /// signed-in user's own profile, or for an admin. Returns the
+  /// [_legacyUserIds] found.
+  Set<String> _mergePhoneAccounts(
     Map<String, Map<String, Map<String, dynamic>>> remote,
   ) {
     final users = remote['users']!;
-    _legacyUserIds.clear();
+    final legacyUserIds = <String>{};
     for (final entry in users.entries.toList()) {
       final doc = entry.value;
       if (!doc.keys.any(privateUserFields.contains)) continue;
@@ -341,7 +420,7 @@ class FirestorePersistenceStore implements PersistenceStore {
       }
       // Kept here, so the next save writes its phone account with it.
       if (claimed && phone is String && phone.isNotEmpty) {
-        _legacyUserIds.add(entry.key);
+        legacyUserIds.add(entry.key);
       }
     }
     for (final account in remote[phoneAccountsCollection]!.values) {
@@ -354,6 +433,7 @@ class FirestorePersistenceStore implements PersistenceStore {
         for (final field in privateUserFields) field: account[field],
       };
     }
+    return legacyUserIds;
   }
 
   @override
@@ -365,8 +445,11 @@ class FirestorePersistenceStore implements PersistenceStore {
   /// someone else's record can differ from the stored one; writing it back
   /// would be refused by the rules and start a reload loop. Records that are
   /// not in Firestore yet are still uploaded.
-  Future<void> saveLoadedState(String payload) =>
-      _save(payload, baseline: true);
+  Future<void> saveLoadedState(String payload) {
+    _adoptLoaded?.call();
+    _adoptLoaded = null;
+    return _save(payload, baseline: true);
+  }
 
   Future<void> _save(String payload, {required bool baseline}) async {
     final data = jsonDecode(payload) as Map<String, dynamic>;
@@ -534,7 +617,9 @@ class FirestorePersistenceStore implements PersistenceStore {
         accounts[docId(e164(phone))] = {
           'userId': user['id'],
           'phoneE164': e164(phone),
-          for (final field in privateUserFields) field: user[field],
+          for (final field in privateUserFields)
+            if (field != 'quickReplies' || user[field] != null)
+              field: user[field],
         };
       }
       user.removeWhere((key, _) => privateUserFields.contains(key));

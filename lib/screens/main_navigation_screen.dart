@@ -22,7 +22,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialIndex;
+    _currentIndex = widget.initialIndex == 2 ? 0 : widget.initialIndex;
   }
 
   final List<Widget> _screens = [
@@ -47,85 +47,102 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               appState.unreadCountFor(conversation, appState.currentUser.id),
         );
 
-        return Scaffold(
-          body: IndexedStack(
-            index: _currentIndex == 2 ? 0 : _currentIndex,
-            children: _screens,
-          ),
-          bottomNavigationBar: Container(
-            decoration: BoxDecoration(
-              color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.deepNavy.withValues(alpha: 0.06),
-                  blurRadius: 10,
-                  offset: const Offset(0, -3),
-                ),
+        // Back on another tab goes home instead of leaving the app.
+        return PopScope(
+          canPop: _currentIndex == 0,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && _currentIndex != 0) {
+              setState(() => _currentIndex = 0);
+            }
+          },
+          child: Scaffold(
+            body: IndexedStack(
+              index: _currentIndex,
+              children: [
+                for (var i = 0; i < _screens.length; i++)
+                  AnimatedOpacity(
+                    opacity: i == _currentIndex ? 1 : 0,
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 240),
+                    curve: Curves.easeOut,
+                    child: TickerMode(
+                      enabled: i == _currentIndex,
+                      child: _screens[i],
+                    ),
+                  ),
               ],
             ),
-            child: SafeArea(
-              child: SizedBox(
-                height: 64,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _buildNavItem(
-                      0,
-                      Icons.home_rounded,
-                      Icons.home_outlined,
-                      'หน้าแรก',
-                    ),
-                    _buildNavItem(
-                      1,
-                      Icons.search_rounded,
-                      Icons.search,
-                      'ค้นหา',
-                    ),
-                    // Center Floating Add Listing Button
-                    GestureDetector(
-                      onTap: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const CreateListingScreen(),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color: AppColors.oceanBlue,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.oceanBlue.withValues(alpha: 0.4),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
+            bottomNavigationBar: Container(
+              decoration: BoxDecoration(
+                color: Colors.white,
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.deepNavy.withValues(alpha: 0.06),
+                    blurRadius: 10,
+                    offset: const Offset(0, -3),
+                  ),
+                ],
+              ),
+              child: SafeArea(
+                child: SizedBox(
+                  height: 64,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildNavItem(
+                        0,
+                        Icons.home_rounded,
+                        Icons.home_outlined,
+                        'หน้าแรก',
+                      ),
+                      _buildNavItem(
+                        1,
+                        Icons.search_rounded,
+                        Icons.search,
+                        'ค้นหา',
+                      ),
+                      // Center Floating Add Listing Button
+                      GestureDetector(
+                        onTap: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const CreateListingScreen(),
                             ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.add_rounded,
-                          color: Colors.white,
-                          size: 28,
+                          );
+                        },
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: AppColors.oceanBlue,
+                            borderRadius: BorderRadius.circular(
+                              AppRadius.large,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.add_rounded,
+                            color: Colors.white,
+                            size: 28,
+                          ),
                         ),
                       ),
-                    ),
-                    _buildNavItem(
-                      3,
-                      Icons.chat_bubble_rounded,
-                      Icons.chat_bubble_outline_rounded,
-                      'แชท',
-                      badgeCount: unreadChat,
-                    ),
-                    _buildNavItem(
-                      4,
-                      Icons.person_rounded,
-                      Icons.person_outline_rounded,
-                      'โปรไฟล์',
-                    ),
-                  ],
+                      _buildNavItem(
+                        3,
+                        Icons.chat_bubble_rounded,
+                        Icons.chat_bubble_outline_rounded,
+                        'แชท',
+                        badgeCount: unreadChat,
+                      ),
+                      _buildNavItem(
+                        4,
+                        Icons.person_rounded,
+                        Icons.person_outline_rounded,
+                        'โปรไฟล์',
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -146,7 +163,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
     return InkWell(
       onTap: () => setState(() => _currentIndex = index),
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(AppRadius.medium),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
         child: Column(
@@ -169,14 +186,14 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
                     child: Container(
                       padding: const EdgeInsets.all(4),
                       decoration: const BoxDecoration(
-                        color: AppColors.aquaPale,
+                        color: AppColors.error,
                         shape: BoxShape.circle,
                       ),
                       child: Text(
                         '$badgeCount',
                         style: const TextStyle(
-                          color: AppColors.deepNavy,
-                          fontSize: 9,
+                          color: AppColors.white,
+                          fontSize: AppFont.tiny,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -188,7 +205,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: AppFont.tiny,
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
                 color: isSelected
                     ? AppColors.oceanBlue

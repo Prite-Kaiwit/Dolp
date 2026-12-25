@@ -25,7 +25,7 @@ void main() {
     AppState().loginAsGuest();
     await tester.pumpWidget(const DolpApp());
     await tester.pump(const Duration(seconds: 1));
-    final login = find.text('เข้าสู่ระบบ (Login)');
+    final login = find.text('เข้าสู่ระบบ');
     await tester.ensureVisible(login);
     await tester.tap(login);
     await tester.pumpAndSettle();

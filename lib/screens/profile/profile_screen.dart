@@ -1,396 +1,167 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../../utils/avatar_image.dart';
-import '../../constants/app_info.dart';
+
+import '../../models/order.dart';
+import '../../models/product.dart';
 import '../../models/user.dart';
-import '../../theme/app_theme.dart';
 import '../../state/app_state.dart';
-import '../home/my_listings_screen.dart';
-import '../order/order_history_screen.dart';
+import '../../theme/app_theme.dart';
+import '../../utils/shop_hours.dart';
+import '../../utils/thai_time.dart';
+import '../../widgets/app_parts.dart';
+import '../../widgets/member_header.dart';
+import '../../widgets/safety_tips_sheet.dart';
+import '../../widgets/shop_visuals.dart';
 import '../admin/admin_dashboard_screen.dart';
+import '../auth/login_screen.dart';
 import '../auth/shop_setup_screen.dart';
 import '../auth/splash_onboarding_screen.dart';
+import '../home/my_listings_screen.dart';
+import '../order/order_history_screen.dart';
 import 'area_alert_settings_screen.dart';
 import 'blocked_users_screen.dart';
+import 'help_screen.dart';
 import 'my_reports_screen.dart';
+import 'my_shop_screen.dart';
 import 'notifications_screen.dart';
 import 'settings_screen.dart';
-import '../../widgets/safety_tips_sheet.dart';
 
+/// Who you are, what is waiting for you, then everything else as a list.
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
     final appState = AppState();
+    void open(Widget screen) => Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(builder: (_) => screen),
+    );
 
     return ListenableBuilder(
       listenable: appState,
       builder: (context, _) {
         final user = appState.currentUser;
         final isGuest = user.role == UserRole.guest;
-        final isAdmin = user.role == UserRole.admin;
 
         return Scaffold(
-          appBar: AppBar(
-            title: const Text('โปรไฟล์ของฉัน'),
-            actions: [
-              IconButton(
-                key: const ValueKey('profile-settings'),
-                tooltip: 'ตั้งค่า',
-                icon: const Icon(Icons.settings_outlined),
-                onPressed: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) => const SettingsScreen(),
+          body: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  MemberIdentity(
+                    user: user,
+                    isGuest: isGuest,
+                    showArea: true,
+                    trailing: IconButton(
+                      key: const ValueKey('profile-settings'),
+                      tooltip: 'ตั้งค่า',
+                      icon: const Icon(Icons.settings_outlined),
+                      onPressed: () => open(const SettingsScreen()),
+                    ),
                   ),
-                ),
-              ),
-            ],
-          ),
-          body: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                // Profile Avatar & Identity Card
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppColors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.grayLine),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.deepNavy.withValues(alpha: 0.04),
-                        blurRadius: 10,
-                        offset: const Offset(0, 4),
+                  const SizedBox(height: 16),
+                  if (isGuest) ...[
+                    const Text(
+                      'เข้าสู่ระบบเพื่อลงประกาศ แชทกับผู้ขาย และนัดรับของ',
+                    ),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 52),
                       ),
-                    ],
-                  ),
-                  child: Column(
-                    children: [
-                      Stack(
-                        children: [
-                          CircleAvatar(
-                            radius: 42,
-                            backgroundColor: AppColors.aquaPale,
-                            foregroundImage: avatarImage(user.avatarUrl),
-                            onForegroundImageError: (_, _) {},
-                            child: Text(
-                              user.displayName.isNotEmpty
-                                  ? user.displayName[0]
-                                  : 'U',
-                              style: const TextStyle(
-                                fontSize: 32,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.oceanBlue,
-                              ),
-                            ),
-                          ),
-                          if (user.phoneVerified)
-                            Positioned(
-                              bottom: 0,
-                              right: 0,
-                              child: Container(
-                                padding: const EdgeInsets.all(4),
-                                decoration: const BoxDecoration(
-                                  color: AppColors.success,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.check,
-                                  size: 16,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                        ],
+                      onPressed: () => open(const LoginScreen()),
+                      child: const Text('เข้าสู่ระบบ'),
+                    ),
+                    const SizedBox(height: 12),
+                  ] else ...[
+                    MemberTrackRecord(user: user),
+                    const SizedBox(height: 16),
+                    if (user.role == UserRole.admin) ...[
+                      FilledButton.icon(
+                        style: softButtonStyle,
+                        onPressed: () => open(const AdminDashboardScreen()),
+                        icon: const Icon(Icons.admin_panel_settings_outlined),
+                        label: const Text('หน้าผู้ดูแลระบบ'),
                       ),
                       const SizedBox(height: 12),
-                      Text(
-                        user.displayName,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.deepNavy,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        user.homeLabel.isEmpty
-                            ? 'ยังไม่ได้ตั้งค่าพื้นที่'
-                            : user.homeLabel,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.graySecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: user.phoneVerified
-                              ? AppColors.successPale
-                              : AppColors.grayBg,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Text(
-                          user.phoneVerified
-                              ? '✓ ยืนยันเบอร์โทรศัพท์แล้ว'
-                              : 'ยังไม่ยืนยันเบอร์โทรศัพท์',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: user.phoneVerified
-                                ? AppColors.successDark
-                                : AppColors.graySecondary,
-                          ),
-                        ),
-                      ),
                     ],
+                    _tiles(appState, user, open),
+                    const SizedBox(height: 14),
+                    _shopCard(user, open),
+                    const SizedBox(height: 12),
+                    MenuRow(
+                      plain: true,
+                      icon: Icons.notifications_outlined,
+                      title: 'การแจ้งเตือน',
+                      value: appState.unreadNotificationCount == 0
+                          ? null
+                          : 'ใหม่ ${appState.unreadNotificationCount}',
+                      onTap: () => open(const NotificationsScreen()),
+                    ),
+                    MenuRow(
+                      plain: true,
+                      icon: Icons.near_me_outlined,
+                      title: 'แจ้งเตือนในพื้นที่',
+                      value: _areaAlert(appState, user),
+                      onTap: () => open(const AreaAlertSettingsScreen()),
+                    ),
+                    const Divider(height: 13),
+                  ],
+                  MenuRow(
+                    plain: true,
+                    icon: Icons.shield_outlined,
+                    title: 'แนวทางซื้อขายอย่างระมัดระวัง',
+                    onTap: () => showSafetyTipsSheet(context, force: true),
                   ),
-                ),
-                const SizedBox(height: 16),
-
-                // Stats Row (Rating, Deals, Reviews)
-                if (!isGuest) ...[
-                  Row(
-                    children: [
-                      _buildStatBox(
-                        '${user.rating.toStringAsFixed(1)} ★',
-                        'คะแนนความน่าเชื่อถือ',
-                        AppColors.warning,
-                      ),
-                      const SizedBox(width: 10),
-                      _buildStatBox(
-                        '${user.successfulDeals}',
-                        'ทำรายการสำเร็จ',
-                        AppColors.success,
-                      ),
-                      const SizedBox(width: 10),
-                      _buildStatBox(
-                        '${user.reviewCount}',
-                        'รีวิวจากผู้ใช้',
-                        AppColors.oceanBlue,
-                      ),
-                    ],
+                  if (!isGuest) ...[
+                    MenuRow(
+                      plain: true,
+                      icon: Icons.flag_outlined,
+                      title: 'รายงานของฉัน',
+                      onTap: () => open(const MyReportsScreen()),
+                    ),
+                    MenuRow(
+                      plain: true,
+                      icon: Icons.block_rounded,
+                      title: 'รายชื่อที่บล็อก',
+                      onTap: () => open(const BlockedUsersScreen()),
+                    ),
+                    const Divider(height: 13),
+                  ],
+                  MenuRow(
+                    plain: true,
+                    icon: Icons.help_outline_rounded,
+                    title: 'ช่วยเหลือ',
+                    onTap: () => open(const HelpScreen()),
                   ),
-                  const SizedBox(height: 20),
-                ],
-
-                if (isAdmin) ...[
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      icon: const Icon(
-                        Icons.dashboard_customize_rounded,
-                        color: Colors.white,
-                        size: 18,
-                      ),
-                      label: const Text('เข้าสู่หน้า Admin Dashboard'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.success,
-                      ),
-                      onPressed: () {
-                        Navigator.push(
+                  if (appState.canResetSampleData)
+                    MenuRow(
+                      plain: true,
+                      icon: Icons.restart_alt_rounded,
+                      title: 'รีเซ็ตข้อมูลตัวอย่าง',
+                      onTap: () => _resetSampleData(context, appState),
+                    ),
+                  if (!isGuest)
+                    MenuRow(
+                      plain: true,
+                      danger: true,
+                      icon: Icons.logout_rounded,
+                      title: 'ออกจากระบบ',
+                      onTap: () {
+                        appState.loginAsGuest();
+                        Navigator.pushAndRemoveUntil(
                           context,
-                          MaterialPageRoute(
-                            builder: (_) => const AdminDashboardScreen(),
+                          MaterialPageRoute<void>(
+                            builder: (_) => const SplashOnboardingScreen(),
                           ),
+                          (route) => false,
                         );
                       },
                     ),
-                  ),
-                  const SizedBox(height: 20),
                 ],
-
-                // Menu Options
-                _buildMenuItem(
-                  icon: Icons.inventory_2_outlined,
-                  title: 'ประกาศของฉัน (My Listings)',
-                  subtitle: 'จัดการสินค้าที่กำลังขาย, ขายแล้ว, ซ่อน',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const MyListingsScreen(),
-                      ),
-                    );
-                  },
-                ),
-                _buildMenuItem(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'ประวัติการซื้อขาย',
-                  subtitle: 'ตรวจสอบสถานะออเดอร์และนัดรับ',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const OrderHistoryScreen(),
-                      ),
-                    );
-                  },
-                ),
-                if (!isGuest) ...[
-                  if (user.isShop)
-                    _buildMenuItem(
-                      icon: Icons.storefront_outlined,
-                      title: 'แก้ไขข้อมูลร้าน',
-                      subtitle: 'ชื่อร้าน หมวดสินค้า ที่ตั้ง และเวลาเปิด-ปิด',
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => ShopSetupScreen(
-                            mode: ShopSetupMode.edit,
-                            initial: user.shop,
-                          ),
-                        ),
-                      ),
-                    )
-                  else
-                    _buildMenuItem(
-                      icon: Icons.storefront_outlined,
-                      title: 'เปลี่ยนเป็นร้านค้า',
-                      subtitle: 'ให้ผู้ซื้อค้นหาและสอบถามร้านของคุณ',
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => const ShopSetupScreen(
-                            mode: ShopSetupMode.convert,
-                          ),
-                        ),
-                      ),
-                    ),
-                  _buildMenuItem(
-                    icon: Icons.notifications_active_outlined,
-                    title: 'แจ้งเตือนในพื้นที่',
-                    subtitle: 'ตั้งค่ารัศมีและหมวดหมู่ประกาศ',
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const AreaAlertSettingsScreen(),
-                      ),
-                    ),
-                  ),
-                  _buildMenuItem(
-                    icon: Icons.block_outlined,
-                    title: 'รายชื่อที่บล็อก',
-                    subtitle: 'ดูและปลดบล็อกผู้ใช้',
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const BlockedUsersScreen(),
-                      ),
-                    ),
-                  ),
-                  _buildMenuItem(
-                    icon: Icons.flag_outlined,
-                    title: 'รายงานของฉัน',
-                    subtitle: 'ติดตามสถานะการตรวจสอบรายงาน',
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const MyReportsScreen(),
-                      ),
-                    ),
-                  ),
-                  _buildMenuItem(
-                    icon: Icons.notifications_outlined,
-                    title: 'การแจ้งเตือน',
-                    subtitle: 'ดูรายการแจ้งเตือนทั้งหมด',
-                    onTap: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const NotificationsScreen(),
-                      ),
-                    ),
-                  ),
-                ],
-                _buildMenuItem(
-                  icon: Icons.shield_outlined,
-                  title: 'แนวทางซื้อขายอย่างระมัดระวัง',
-                  subtitle: 'ข้อแนะนำการพูดคุย นัดรับ และชำระเงิน',
-                  onTap: () => showSafetyTipsSheet(context, force: true),
-                ),
-                if (kDebugMode)
-                  _buildMenuItem(
-                    icon: Icons.restart_alt,
-                    title: 'รีเซ็ตข้อมูลตัวอย่าง (Debug)',
-                    subtitle: 'ล้างข้อมูลในเครื่องและสร้างข้อมูลตัวอย่างใหม่',
-                    onTap: () async {
-                      final confirmed = await showDialog<bool>(
-                        context: context,
-                        builder: (context) => AlertDialog(
-                          title: const Text('รีเซ็ตข้อมูลตัวอย่าง?'),
-                          content: const Text(
-                            'ข้อมูลบัญชี ประกาศ แชท และออเดอร์ในเครื่องจะถูกล้าง',
-                          ),
-                          actions: [
-                            TextButton(
-                              onPressed: () => Navigator.pop(context, false),
-                              child: const Text('ยกเลิก'),
-                            ),
-                            FilledButton(
-                              onPressed: () => Navigator.pop(context, true),
-                              child: const Text('รีเซ็ต'),
-                            ),
-                          ],
-                        ),
-                      );
-                      if (confirmed != true) return;
-                      final succeeded = await appState.resetSampleData();
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            succeeded
-                                ? 'รีเซ็ตข้อมูลตัวอย่างแล้ว'
-                                : 'รีเซ็ตไม่สำเร็จ ตรวจสอบข้อผิดพลาดในโหมด debug',
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                _buildMenuItem(
-                  icon: Icons.help_outline_rounded,
-                  title: 'ช่วยเหลือ & ติดต่อทีมงาน',
-                  subtitle: 'FAQ และแจ้งปัญหาการใช้งาน',
-                  onTap: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('ติดต่อศูนย์ช่วยเหลือ $appName')),
-                    );
-                  },
-                ),
-                const SizedBox(height: 20),
-
-                // Logout Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: OutlinedButton(
-                    onPressed: () {
-                      appState.loginAsGuest();
-                      Navigator.pushAndRemoveUntil(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => const SplashOnboardingScreen(),
-                        ),
-                        (route) => false,
-                      );
-                    },
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.error,
-                      side: const BorderSide(color: AppColors.error),
-                    ),
-                    child: const Text('ออกจากระบบ (Logout)'),
-                  ),
-                ),
-                const SizedBox(height: 20),
-              ],
+              ),
             ),
           ),
         );
@@ -398,72 +169,213 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildStatBox(String value, String label, Color color) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-        decoration: BoxDecoration(
-          color: AppColors.grayBg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.grayLine),
+  Widget _tiles(
+    AppState appState,
+    UserModel user,
+    void Function(Widget screen) open,
+  ) {
+    final waiting = appState.orders
+        .where(
+          (order) =>
+              order.status == OrderStatus.pending &&
+              (order.buyerId == user.id || order.sellerId == user.id),
+        )
+        .length;
+    final mine = appState.products.where((p) => p.sellerId == user.id);
+    final selling = mine.where((p) => p.status == ListingStatus.active).length;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _Tile(
+              icon: Icons.shopping_bag_outlined,
+              title: 'ซื้อขายของฉัน',
+              detail: waiting == 0 ? 'ไม่มีนัดค้างอยู่' : 'รอนัดรับ $waiting',
+              color: AppColors.white,
+              iconColor: AppColors.white,
+              background: AppColors.oceanBlue,
+              onTap: () => open(const OrderHistoryScreen()),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _Tile(
+              icon: Icons.inventory_2_outlined,
+              title: 'ประกาศของฉัน',
+              detail: mine.isEmpty ? 'ยังไม่มีประกาศ' : 'กำลังลงอยู่ $selling',
+              color: AppColors.deepNavy,
+              iconColor: AppColors.oceanBlue,
+              background: AppColors.aquaPale,
+              onTap: () => open(const MyListingsScreen()),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _shopCard(UserModel user, void Function(Widget screen) open) {
+    final shop = user.isShop ? user.shop : null;
+    final status = shop == null
+        ? null
+        : shopStatus(shop, toThaiTime(DateTime.now()));
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadius.small),
+          bottom: Radius.circular(AppRadius.large),
         ),
-        child: Column(
-          children: [
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
-                color: color,
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.deepNavy.withValues(alpha: 0.1),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => open(
+            shop == null
+                ? const ShopSetupScreen(mode: ShopSetupMode.convert)
+                : const MyShopScreen(),
+          ),
+          child: Column(
+            children: [
+              ShopAwning(open: status?.isOpen ?? true, height: 24, stripes: 15),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 12, 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            shop == null ? 'เปลี่ยนเป็นร้านค้า' : 'ร้านของฉัน',
+                            style: const TextStyle(
+                              fontSize: AppFont.strong,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            status == null
+                                ? 'ให้คนใกล้ๆ ค้นหาและทักถามร้านคุณได้'
+                                : [
+                                    status.label,
+                                    status.detail,
+                                  ].whereType<String>().join(' '),
+                            style: const TextStyle(
+                              fontSize: AppFont.small,
+                              color: AppColors.graySecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right_rounded,
+                      color: AppColors.oceanBlue,
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 10,
-                color: AppColors.graySecondary,
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildMenuItem({
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
-        onTap: onTap,
-        leading: Container(
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            color: AppColors.aquaPale,
-            borderRadius: BorderRadius.circular(10),
+  static String _areaAlert(AppState appState, UserModel user) {
+    final alert = appState.areaAlertSubscriptionFor(user.id);
+    return alert.enabled ? 'เปิด ${alert.radiusKm.round()} กม.' : 'ปิดอยู่';
+  }
+
+  Future<void> _resetSampleData(BuildContext context, AppState appState) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('รีเซ็ตข้อมูลตัวอย่าง?'),
+        content: const Text(
+          'ข้อมูลบัญชี ประกาศ แชท และออเดอร์ในเครื่องจะถูกล้าง',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('ยกเลิก'),
           ),
-          child: Icon(icon, color: AppColors.oceanBlue, size: 22),
-        ),
-        title: Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-        ),
-        subtitle: Text(
-          subtitle,
-          style: const TextStyle(fontSize: 11, color: AppColors.graySecondary),
-        ),
-        trailing: const Icon(
-          Icons.arrow_forward_ios_rounded,
-          size: 14,
-          color: AppColors.graySecondary,
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('รีเซ็ต'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final succeeded = await appState.resetSampleData();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          succeeded
+              ? 'รีเซ็ตข้อมูลตัวอย่างแล้ว'
+              : 'รีเซ็ตไม่สำเร็จ ตรวจสอบข้อผิดพลาดในโหมด debug',
         ),
       ),
     );
   }
+}
+
+class _Tile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String detail;
+  final Color color;
+  final Color iconColor;
+  final Color background;
+  final VoidCallback onTap;
+
+  const _Tile({
+    required this.icon,
+    required this.title,
+    required this.detail,
+    required this.color,
+    required this.iconColor,
+    required this.background,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: background,
+    borderRadius: BorderRadius.circular(AppRadius.large),
+    child: InkWell(
+      borderRadius: BorderRadius.circular(AppRadius.large),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, size: 26, color: iconColor),
+            const SizedBox(height: 10),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: AppFont.strong,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+            Text(detail, style: TextStyle(color: color)),
+          ],
+        ),
+      ),
+    ),
+  );
 }

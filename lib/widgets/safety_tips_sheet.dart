@@ -23,7 +23,7 @@ Future<void> showSafetyTipsSheet(
             'คำแนะนำก่อนนัดรับ',
             style: TextStyle(
               color: AppColors.deepNavy,
-              fontSize: 18,
+              fontSize: AppFont.heading,
               fontWeight: FontWeight.bold,
             ),
           ),

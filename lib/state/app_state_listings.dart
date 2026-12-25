@@ -117,7 +117,7 @@ extension AppStateListings on AppState {
       final profile = user.shop!;
       final distance = distanceKm(currentLocation, profile.location);
       if (distance > radiusKm) continue;
-      final isOpen = profile.openingHours.isOpenAt(thaiTime);
+      final isOpen = profile.isOpenAt(thaiTime);
       if (openNowOnly && !isOpen) continue;
 
       final matchingListings = products.where((product) {
@@ -133,7 +133,7 @@ extension AppStateListings on AppState {
             product.title.toLowerCase().contains(normalizedQuery) ||
             product.description.toLowerCase().contains(normalizedQuery) ||
             product.category.toLowerCase().contains(normalizedQuery);
-      }).length;
+      }).toList();
 
       final shopMatchesQuery =
           normalizedQuery.isEmpty ||
@@ -142,10 +142,10 @@ extension AppStateListings on AppState {
           profile.categories.any(
             (c) => c.toLowerCase().contains(normalizedQuery),
           );
-      if (!shopMatchesQuery && matchingListings == 0) continue;
+      if (!shopMatchesQuery && matchingListings.isEmpty) continue;
       if (normalizedCategory.isNotEmpty &&
           !profile.categories.contains(normalizedCategory) &&
-          matchingListings == 0) {
+          matchingListings.isEmpty) {
         continue;
       }
 
@@ -154,13 +154,19 @@ extension AppStateListings on AppState {
           shop: user,
           distanceKm: distance,
           isOpenNow: isOpen,
-          matchingListingCount: matchingListings,
+          matchingListings: matchingListings,
         ),
       );
     }
     results.sort((a, b) => a.distanceKm.compareTo(b.distanceKm));
     return results;
   }
+
+  List<ProductModel> activeListingsOf(String userId) => [
+    for (final product in products)
+      if (product.sellerId == userId && product.status == ListingStatus.active)
+        product,
+  ];
 
   ExactProductLocation? getExactLocationFor(
     String productId,

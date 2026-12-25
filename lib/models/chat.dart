@@ -3,7 +3,16 @@ import 'package:flutter/foundation.dart';
 import 'product_image_data.dart';
 import '../utils/json_helpers.dart';
 
-enum ChatMessageType { text, image, meetupProposal, addressShare, system }
+enum ChatMessageType {
+  text,
+  image,
+  meetupProposal,
+  addressShare,
+  system,
+
+  /// Taken back by its sender: the place in the chat stays, the content is gone.
+  unsent,
+}
 
 class ChatMessage {
   final String id;
@@ -30,6 +39,19 @@ class ChatMessage {
     this.recipientId,
   }) : assert(type != ChatMessageType.image || image != null),
        assert(type != ChatMessageType.meetupProposal || meetupId != null);
+
+  /// This message with its content removed.
+  ChatMessage unsent() => ChatMessage(
+    id: id,
+    senderId: senderId,
+    text: '',
+    timestamp: timestamp,
+    isMe: isMe,
+    isSystemPrompt: isSystemPrompt,
+    type: ChatMessageType.unsent,
+    meetupId: meetupId,
+    recipientId: recipientId,
+  );
 
   Uint8List? get imageBytes => image?.bytes;
 
@@ -97,6 +119,16 @@ class ChatConversation {
   final Map<String, int> unreadByUser;
   final List<ChatMessage> messages;
 
+  /// How many messages (safety tips aside) each member has deleted for
+  /// themselves, from the start of the chat. The messages stay stored for the
+  /// other member. A count, not a time, so that a phone with a wrong clock
+  /// cannot have its new messages hidden.
+  final Map<String, int> clearedByUser;
+
+  /// Place in [messages] of the message last taken back. firestore.rules
+  /// cannot search the list, so it is told which one may differ.
+  final int? unsentIndex;
+
   /// A chat with a shop that is not about any specific listing.
   bool get isShopInquiry => productId.isEmpty;
 
@@ -116,6 +148,8 @@ class ChatConversation {
     required this.lastMessageTime,
     this.unreadCount = 0,
     this.unreadByUser = const {},
+    this.clearedByUser = const {},
+    this.unsentIndex,
     required this.messages,
   });
 
@@ -135,6 +169,8 @@ class ChatConversation {
     DateTime? lastMessageTime,
     int? unreadCount,
     Map<String, int>? unreadByUser,
+    Map<String, int>? clearedByUser,
+    int? unsentIndex,
     List<ChatMessage>? messages,
   }) {
     return ChatConversation(
@@ -153,6 +189,8 @@ class ChatConversation {
       lastMessageTime: lastMessageTime ?? this.lastMessageTime,
       unreadCount: unreadCount ?? this.unreadCount,
       unreadByUser: unreadByUser ?? this.unreadByUser,
+      clearedByUser: clearedByUser ?? this.clearedByUser,
+      unsentIndex: unsentIndex ?? this.unsentIndex,
       messages: messages ?? this.messages,
     );
   }
@@ -173,6 +211,8 @@ class ChatConversation {
     'lastMessageTime': lastMessageTime.toUtc().toIso8601String(),
     'unreadCount': unreadCount,
     'unreadByUser': unreadByUser,
+    if (clearedByUser.isNotEmpty) 'clearedByUser': clearedByUser,
+    if (unsentIndex != null) 'unsentIndex': unsentIndex,
     'messages': messages.map((message) => message.toJson()).toList(),
   };
 
@@ -198,6 +238,13 @@ class ChatConversation {
           for (final entry in jsonObject(json['unreadByUser']).entries)
             if (entry.value is num) entry.key: (entry.value as num).toInt(),
         },
+        clearedByUser: {
+          for (final entry in jsonObject(json['clearedByUser']).entries)
+            if (entry.value is num) entry.key: (entry.value as num).toInt(),
+        },
+        unsentIndex: json['unsentIndex'] is int
+            ? json['unsentIndex'] as int
+            : null,
         messages: jsonList(
           json['messages'],
         ).map((message) => ChatMessage.fromJson(jsonObject(message))).toList(),

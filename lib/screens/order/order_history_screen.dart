@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../../models/order.dart';
-import '../../models/product.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_parts.dart';
 import '../../widgets/order_status_badge.dart';
 import '../../widgets/product_image.dart';
 import 'order_status_screen.dart';
+import '../../utils/thai_format.dart';
 
 class OrderHistoryScreen extends StatefulWidget {
-  const OrderHistoryScreen({super.key});
+  /// Starts on what this member sold and still has to hand over.
+  final bool waitingSales;
+
+  const OrderHistoryScreen({super.key, this.waitingSales = false});
 
   @override
   State<OrderHistoryScreen> createState() => _OrderHistoryScreenState();
@@ -18,12 +22,16 @@ class OrderHistoryScreen extends StatefulWidget {
 class _OrderHistoryScreenState extends State<OrderHistoryScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
-  bool _showingPurchases = true;
+  late bool _showingPurchases = !widget.waitingSales;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(
+      length: 4,
+      vsync: this,
+      initialIndex: widget.waitingSales ? 1 : 0,
+    );
   }
 
   @override
@@ -66,10 +74,11 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('ประวัติการซื้อขาย'),
+            title: const Text('ซื้อขายของฉัน'),
             bottom: TabBar(
               controller: _tabController,
               isScrollable: true,
+              tabAlignment: TabAlignment.start,
               tabs: [
                 for (final (label, list) in tabs)
                   Tab(text: '$label (${list.length})'),
@@ -77,10 +86,12 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
             ),
           ),
           body: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
                 child: SegmentedButton<bool>(
+                  showSelectedIcon: false,
                   segments: const [
                     ButtonSegment(value: true, label: Text('ที่ฉันซื้อ')),
                     ButtonSegment(value: false, label: Text('ที่ฉันขาย')),
@@ -111,118 +122,114 @@ class _OrderHistoryScreenState extends State<OrderHistoryScreen>
 
   Widget _buildOrdersList(List<OrderModel> orders, AppState appState) {
     if (orders.isEmpty) {
-      return const Center(
-        child: Text(
-          'ไม่พบรายการคำสั่งซื้อ',
-          style: TextStyle(color: AppColors.graySecondary),
-        ),
+      return EmptyNote(
+        icon: Icons.receipt_long_outlined,
+        title: 'ยังไม่มีรายการ',
+        detail: _showingPurchases
+            ? 'ของที่คุณนัดซื้อจะอยู่ที่นี่'
+            : 'ของที่มีคนนัดซื้อจากคุณจะอยู่ที่นี่',
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
       itemCount: orders.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final order = orders[index];
-        final firstItem = order.items.first;
-        final otherPartyId = _showingPurchases ? order.sellerId : order.buyerId;
-        final otherParty = appState.userById(otherPartyId);
-        return Card(
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => OrderStatusScreen(orderId: order.id),
-              ),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          order.id,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.deepNavy,
-                          ),
-                        ),
-                      ),
-                      OrderStatusBadge(status: order.status),
-                    ],
-                  ),
-                  const Divider(height: 16),
-                  Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: SizedBox(
-                          width: 58,
-                          height: 58,
-                          child: ProductImage(
-                            source: firstItem.coverImage,
-                            fallbackUrl: firstItem.coverImage?.url ?? '',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              order.items.length == 1
-                                  ? firstItem.title
-                                  : '${firstItem.title} และอีก ${order.items.length - 1} รายการ',
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              'คู่รายการ: ${otherParty?.displayName ?? otherPartyId}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.graySecondary,
-                              ),
-                            ),
-                            Text(
-                              'ยอดรวม ฿${order.totalPrice.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.oceanBlue,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text('ประเภทจุดรับ: ${order.pickupType.label}'),
-                  if (order.agreedPlaceLabel != null)
-                    Text('สถานที่: ${order.agreedPlaceLabel}'),
-                  if (order.agreedTime != null)
-                    Text('เวลานัด: ${_formatDateTime(order.agreedTime!)}'),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (context, index) => _orderRow(orders[index], appState),
     );
   }
 
-  String _formatDateTime(DateTime value) {
-    final local = value.toLocal();
-    final hour = local.hour.toString().padLeft(2, '0');
-    final minute = local.minute.toString().padLeft(2, '0');
-    return '${local.day}/${local.month}/${local.year} $hour:$minute';
+  Widget _orderRow(OrderModel order, AppState appState) {
+    final first = order.items.first;
+    final otherId = _showingPurchases ? order.sellerId : order.buyerId;
+    final otherName = appState.userById(otherId)?.displayName ?? otherId;
+    final meeting = order.status == OrderStatus.pending
+        ? order.agreedTime
+        : null;
+    final overdue = order.isMeetupOverdue();
+    return InkWell(
+      onTap: () => Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => OrderStatusScreen(orderId: order.id),
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadius.medium),
+              child: SizedBox.square(
+                dimension: 72,
+                child: ProductImage(
+                  source: first.coverImage,
+                  fallbackUrl: first.coverImage?.url ?? '',
+                ),
+              ),
+            ),
+            const SizedBox(width: 13),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    order.items.length == 1
+                        ? first.title
+                        : '${first.title} และอีก ${order.items.length - 1} รายการ',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  if (meeting != null)
+                    Text(
+                      overdue
+                          ? 'เลยเวลานัด ${formatThaiDay(meeting)} แล้ว'
+                          : '${formatMeetingDay(meeting)} '
+                                '${formatThaiClock(meeting)} น.',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: overdue
+                            ? AppColors.warningDark
+                            : AppColors.oceanBlueDark,
+                      ),
+                    ),
+                  Text(
+                    '${_showingPurchases ? 'ผู้ขาย' : 'ผู้ซื้อ'} $otherName',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: AppFont.small,
+                      color: AppColors.graySecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        Text(
+                          order.totalPrice == 0
+                              ? 'ฟรี'
+                              : formatBaht(order.totalPrice),
+                          style: const TextStyle(
+                            fontSize: AppFont.strong,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        OrderStatusBadge(status: order.status),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

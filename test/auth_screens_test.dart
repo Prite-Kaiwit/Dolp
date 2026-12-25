@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moor_market/auth/google_auth_service.dart';
@@ -8,6 +10,8 @@ import 'package:moor_market/screens/auth/google_phone_screen.dart';
 import 'package:moor_market/screens/auth/login_screen.dart';
 import 'package:moor_market/screens/auth/phone_otp_screen.dart';
 import 'package:moor_market/screens/auth/shop_setup_screen.dart';
+import 'package:moor_market/utils/avatar_image.dart';
+import 'package:moor_market/widgets/shop_front_card.dart';
 import 'package:moor_market/screens/auth/sign_up_screen.dart';
 import 'package:moor_market/screens/profile/profile_screen.dart';
 import 'package:moor_market/state/app_state.dart';
@@ -185,10 +189,15 @@ void main() {
     },
   );
 
-  testWidgets(
-    'shop setup submit stays disabled until name, category, location label and hours are set',
-    (tester) async {
-      ShopProfile? submitted;
+  group('opening a shop', () {
+    ShopProfile? submitted;
+    String? photo;
+    setUp(() => submitted = photo = null);
+
+    Future<void> pumpSetup(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(
         MaterialApp(
           home: ShopSetupScreen(
@@ -198,48 +207,102 @@ void main() {
               location: GeoLocation(12.61, 102.10),
               locationLabel: 'ท่าช้าง',
             ),
-            onSubmitted: (profile) => submitted = profile,
+            pickAvatar: (_) async => Uint8List.fromList([7, 7]),
+            // Monday 10:00 in Thailand.
+            clock: () => DateTime.utc(2026, 11, 23, 3),
+            onSubmitted: (profile, avatar) {
+              submitted = profile;
+              photo = avatar;
+            },
           ),
         ),
       );
+    }
 
-      final submit = find.byKey(const ValueKey('shop-setup-submit'));
-      bool enabled() => tester.widget<ElevatedButton>(submit).onPressed != null;
+    Future<void> next(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('shop-setup-submit')));
+      await tester.pumpAndSettle();
+    }
 
-      expect(enabled(), isFalse);
+    Future<void> fillInfo(WidgetTester tester) async {
+      await tester.enterText(
+        find.byKey(const ValueKey('shop-name')),
+        'ร้านทดสอบ',
+      );
+      await tester.tap(find.widgetWithText(FilterChip, 'หนังสือ'));
+      await tester.pump();
+    }
+
+    testWidgets('goes through three steps, each checked on the way', (
+      tester,
+    ) async {
+      await pumpSetup(tester);
+      expect(find.text('ขั้นที่ 1 จาก 3'), findsOneWidget);
+      await next(tester);
+      expect(find.text('กรุณากรอกชื่อร้าน'), findsOneWidget);
       await tester.enterText(
         find.byKey(const ValueKey('shop-name')),
         'ร้านทดสอบ',
       );
       await tester.pump();
-      expect(enabled(), isFalse);
+      expect(find.text('กรุณากรอกชื่อร้าน'), findsNothing);
+      await next(tester);
+      expect(find.text('เลือกหมวดสินค้าอย่างน้อย 1 หมวด'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilterChip, 'หนังสือ'));
+      await tester.pump();
+      expect(find.text('เลือกแล้ว 1 จาก 5'), findsOneWidget);
 
-      final chip = find.widgetWithText(FilterChip, 'หนังสือ');
-      await tester.ensureVisible(chip);
-      await tester.tap(chip);
-      await tester.pump();
-      expect(enabled(), isFalse, reason: 'hours still missing');
+      await next(tester);
+      expect(find.text('ขั้นที่ 2 จาก 3'), findsOneWidget);
+      await next(tester);
+      expect(find.text('ขั้นที่ 3 จาก 3'), findsOneWidget);
+      await next(tester);
+      expect(find.text('กรุณาระบุเวลาเปิดอย่างน้อย 1 วัน'), findsOneWidget);
+      expect(submitted, isNull);
 
-      final monday = find.byKey(const ValueKey('hours-switch-1'));
-      await tester.ensureVisible(monday);
-      await tester.tap(monday);
+      await tester.tap(find.byKey(const ValueKey('hours-day-1')));
       await tester.pump();
-      expect(enabled(), isTrue);
-
-      await tester.tap(monday);
-      await tester.pump();
-      expect(enabled(), isFalse);
-      await tester.tap(monday);
-      await tester.pump();
-
-      await tester.ensureVisible(submit);
-      await tester.tap(submit);
-      await tester.pump();
+      final preview = tester.widget<ShopFrontCard>(find.byType(ShopFrontCard));
+      expect(preview.name, 'ร้านทดสอบ');
+      expect(preview.status.label, 'เปิดถึง 18:00');
+      await next(tester);
       expect(submitted?.shopName, 'ร้านทดสอบ');
       expect(submitted?.categories, ['หนังสือ']);
+      expect(submitted?.locationLabel, 'ท่าช้าง');
       expect(submitted?.openingHours.days.keys, [1]);
-    },
-  );
+      expect(photo, isNull);
+    });
+
+    testWidgets('back returns to the step before and keeps the answers', (
+      tester,
+    ) async {
+      await pumpSetup(tester);
+      await fillInfo(tester);
+      await next(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('ขั้นที่ 1 จาก 3'), findsOneWidget);
+      expect(find.text('ร้านทดสอบ'), findsOneWidget);
+      expect(find.text('เลือกแล้ว 1 จาก 5'), findsOneWidget);
+    });
+
+    testWidgets('a picked photo is handed over with the shop', (tester) async {
+      await pumpSetup(tester);
+      await tester.tap(find.text('เพิ่มรูปร้าน'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('เลือกจากคลังรูป'));
+      await tester.pumpAndSettle();
+      expect(find.text('เปลี่ยนรูปร้าน'), findsOneWidget);
+      await fillInfo(tester);
+      await next(tester);
+      await next(tester);
+      await tester.tap(find.text('เลือกทุกวัน'));
+      await tester.pump();
+      await next(tester);
+      expect(submitted?.openingHours.days.keys, hasLength(7));
+      expect(avatarBytes(photo!), [7, 7]);
+    });
+  });
 
   group('profile account tiles', () {
     final appState = AppState();
@@ -248,7 +311,7 @@ void main() {
     tearDown(() => appState.currentUser = original);
 
     testWidgets(
-      'profile shows convert tile for person and edit tile for shop',
+      'profile shows convert tile for person and shop tile for shop',
       (tester) async {
         appState.currentUser = UserModel(
           id: 'person_tile',
@@ -257,7 +320,7 @@ void main() {
         );
         await tester.pumpWidget(const MaterialApp(home: ProfileScreen()));
         expect(find.text('เปลี่ยนเป็นร้านค้า'), findsOneWidget);
-        expect(find.text('แก้ไขข้อมูลร้าน'), findsNothing);
+        expect(find.text('ร้านของฉัน'), findsNothing);
 
         appState.currentUser = UserModel(
           id: 'shop_tile',
@@ -277,10 +340,7 @@ void main() {
         await tester.pumpWidget(const MaterialApp(home: ProfileScreen()));
         await tester.pump();
         expect(find.text('เปลี่ยนเป็นร้านค้า'), findsNothing);
-        expect(
-          find.text('แก้ไขข้อมูลร้าน', skipOffstage: false),
-          findsOneWidget,
-        );
+        expect(find.text('ร้านของฉัน', skipOffstage: false), findsOneWidget);
         expect(find.text('ร้านตัวอย่าง'), findsOneWidget);
       },
     );

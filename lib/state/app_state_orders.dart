@@ -18,10 +18,22 @@ extension AppStateOrders on AppState {
       return 'ผู้ขายถูกระงับบัญชีชั่วคราว';
     }
     if (actual.status != ListingStatus.active) return 'สินค้านี้ไม่พร้อมขาย';
+    if (isShopClosedByOwner(actual.sellerId)) {
+      return 'ร้านปิดชั่วคราว ยังสั่งซื้อไม่ได้ แต่ทักแชทถามร้านได้';
+    }
     if (cartItems.any((item) => item.id == actual.id)) return null;
     cartItems.add(actual);
     notifyListeners();
     return null;
+  }
+
+  /// Whether [userId] is a shop its owner has closed for now. Usual closing
+  /// time does not count: orders are for a later meetup anyway.
+  bool isShopClosedByOwner(String userId) {
+    final user = userById(userId);
+    return user != null &&
+        user.isShop &&
+        user.shop!.isClosedByOwnerAt(toThaiTime(DateTime.now()));
   }
 
   void removeFromCart(String productId) {
@@ -41,6 +53,7 @@ extension AppStateOrders on AppState {
     if (current == null || current.status != ListingStatus.active) {
       return 'ไม่พร้อมขาย';
     }
+    if (isShopClosedByOwner(current.sellerId)) return 'ร้านปิดชั่วคราว';
     return null;
   }
 
@@ -70,6 +83,11 @@ extension AppStateOrders on AppState {
     }
     if (userById(sellerId)?.isSuspended ?? false) {
       return const OrderCreationResult.failure('บัญชีผู้ขายถูกระงับ');
+    }
+    if (isShopClosedByOwner(sellerId)) {
+      return const OrderCreationResult.failure(
+        'ร้านปิดชั่วคราว ยังสั่งซื้อไม่ได้ แต่ทักแชทถามร้านได้',
+      );
     }
 
     final currentProducts = <ProductModel>[];

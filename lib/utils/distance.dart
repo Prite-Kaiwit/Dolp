@@ -20,15 +20,18 @@ double distanceKm(GeoLocation a, GeoLocation b) {
   return _earthRadiusKm * centralAngle;
 }
 
-String formatDistance(double km) {
+String formatDistance(double km) => 'ห่าง ${formatDistanceShort(km)}';
+
+/// "450 ม." or "1.2 กม."
+String formatDistanceShort(double km) {
   if (!km.isFinite || km < 0) {
     throw ArgumentError.value(km, 'km', 'Must be a finite non-negative value.');
   }
   if (km < 1) {
     final meters = (km * 1000 / 50).round() * 50;
-    return 'ห่าง $meters ม.';
+    return '$meters ม.';
   }
-  return 'ห่าง ${km.toStringAsFixed(1)} กม.';
+  return '${km.toStringAsFixed(1)} กม.';
 }
 
 GeoLocation obfuscate(GeoLocation exact, String productId) {

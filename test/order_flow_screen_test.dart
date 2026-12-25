@@ -114,7 +114,7 @@ void main() {
       const MaterialApp(home: OrderStatusScreen(orderId: 'ORD-2026-0901')),
     );
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('ได้รับสินค้าแล้ว'), 300);
+    await tester.scrollUntilVisible(find.text('รายงานปัญหา'), 300);
     await tester.pumpAndSettle();
     expect(find.text('ได้รับสินค้าแล้ว'), findsOneWidget);
     expect(find.text('รายงานปัญหา'), findsOneWidget);
@@ -125,7 +125,7 @@ void main() {
       const MaterialApp(home: OrderStatusScreen(orderId: 'ORD-2026-0901')),
     );
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('ยืนยันส่งมอบ'), 300);
+    await tester.scrollUntilVisible(find.text('รายงานปัญหา'), 300);
     await tester.pumpAndSettle();
     expect(find.text('ยืนยันส่งมอบ'), findsOneWidget);
     expect(find.text('ได้รับสินค้าแล้ว'), findsNothing);

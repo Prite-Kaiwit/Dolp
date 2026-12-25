@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moor_market/theme/app_theme.dart';
 
@@ -33,6 +36,15 @@ double contrastRatio(Color foreground, Color background) {
 }
 
 void main() {
+  test('the whole app uses the bundled Thai font', () {
+    final theme = AppTheme.lightTheme;
+    expect(theme.textTheme.bodyMedium!.fontFamily, 'Anuphan');
+    expect(theme.textTheme.titleLarge!.fontFamily, 'Anuphan');
+    expect(theme.appBarTheme.titleTextStyle!.fontFamily, 'Anuphan');
+    final button = theme.elevatedButtonTheme.style!.textStyle!.resolve({});
+    expect(button!.fontFamily, 'Anuphan');
+  });
+
   test('brand color pairs meet WCAG contrast thresholds', () {
     expect(
       contrastRatio(AppColors.deepNavy, AppColors.white),
@@ -89,7 +101,7 @@ void main() {
     expect(style.textStyle!.resolve({})!.fontWeight, FontWeight.bold);
   });
 
-  testWidgets('selected choice chips use Aqua and Deep Navy', (tester) async {
+  testWidgets('selected choice chips are white on Deep Navy', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -104,7 +116,25 @@ void main() {
     );
 
     final chipTheme = ChipTheme.of(tester.element(find.byType(ChoiceChip)));
-    expect(chipTheme.selectedColor, AppColors.aquaPale);
-    expect(chipTheme.labelStyle?.color, AppColors.deepNavy);
+    expect(chipTheme.selectedColor, AppColors.deepNavy);
+    expect(
+      tester
+          .renderObject<RenderParagraph>(find.text('Selected'))
+          .text
+          .style
+          ?.color,
+      AppColors.white,
+    );
+  });
+
+  test('screens take text sizes and corner radii from the shared scales', () {
+    final literal = RegExp(r'fontSize: [0-9]|\.circular\([0-9]');
+    final offenders = [
+      for (final file in Directory('lib').listSync(recursive: true))
+        if (file is File && file.path.endsWith('.dart'))
+          for (final line in file.readAsLinesSync())
+            if (literal.hasMatch(line)) '${file.path}: ${line.trim()}',
+    ];
+    expect(offenders, isEmpty);
   });
 }

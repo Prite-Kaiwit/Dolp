@@ -80,6 +80,9 @@ extension AppStateAuth on AppState {
       homeLat: isShopAccount ? shop!.location.lat : null,
       homeLng: isShopAccount ? shop!.location.lng : null,
       homeLabel: isShopAccount ? shop!.locationLabel : '',
+      rating: 0,
+      reviewCount: 0,
+      successfulDeals: 0,
     );
     users.add(user);
     currentUser = user;
@@ -107,7 +110,54 @@ extension AppStateAuth on AppState {
     final suspended = _expireSuspendedSession();
     if (suspended != null) return suspended;
     if (!currentUser.isShop) return 'บัญชีนี้ไม่ใช่ร้านค้า';
-    return _applyShopProfile(shop);
+    // Closing the shop is its own switch, not part of the profile form.
+    final closure = currentUser.shop!.closure;
+    return _applyShopProfile(
+      shop.copyWith(closure: closure, clearClosure: closure == null),
+    );
+  }
+
+  /// Closes the signed-in shop for a while, or reopens it when [closure] is
+  /// null. Returns a Thai error or null.
+  String? setShopClosure(ShopClosure? closure, {DateTime? now}) {
+    if (!isLoggedIn) return 'กรุณาเข้าสู่ระบบก่อน';
+    final suspended = _expireSuspendedSession();
+    if (suspended != null) return suspended;
+    if (!currentUser.isShop) return 'บัญชีนี้ไม่ใช่ร้านค้า';
+    if (closure != null &&
+        !closure.isActiveAt(toThaiTime(now ?? DateTime.now()))) {
+      return 'เลือกวันเปิดร้านตั้งแต่พรุ่งนี้เป็นต้นไป';
+    }
+    return _applyShopProfile(
+      currentUser.shop!.copyWith(
+        closure: closure,
+        clearClosure: closure == null,
+      ),
+    );
+  }
+
+  /// Replaces the shop's saved answers. Returns a Thai error or null.
+  String? saveQuickReplies(List<String> replies) {
+    if (!isLoggedIn) return 'กรุณาเข้าสู่ระบบก่อน';
+    final suspended = _expireSuspendedSession();
+    if (suspended != null) return suspended;
+    if (!currentUser.isShop) return 'บัญชีนี้ไม่ใช่ร้านค้า';
+    final trimmed = [for (final reply in replies) reply.trim()];
+    if (trimmed.any((reply) => reply.isEmpty)) return 'พิมพ์ข้อความก่อนบันทึก';
+    if (trimmed.any((reply) => reply.length > kMaxQuickReplyLength)) {
+      return 'ข้อความยาวเกิน $kMaxQuickReplyLength ตัวอักษร';
+    }
+    if (trimmed.toSet().length != trimmed.length) return 'มีข้อความนี้อยู่แล้ว';
+    if (trimmed.length > kMaxQuickReplies) {
+      return 'ตั้งได้ไม่เกิน $kMaxQuickReplies ข้อความ';
+    }
+    currentUser = currentUser.copyWith(
+      quickReplies: List.unmodifiable(trimmed),
+    );
+    final index = users.indexWhere((user) => user.id == currentUser.id);
+    if (index != -1) users[index] = currentUser;
+    notifyListeners();
+    return null;
   }
 
   String? _applyShopProfile(ShopProfile shop, {AccountType? accountType}) {

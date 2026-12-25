@@ -84,6 +84,39 @@ class OpeningHours {
   }
 }
 
+/// The owner closed the shop outside its usual hours.
+class ShopClosure {
+  /// Thai calendar day (UTC midnight) the shop opens again by itself, at its
+  /// usual hours. Null when it stays closed until the owner reopens it.
+  final DateTime? reopensOn;
+
+  const ShopClosure({this.reopensOn});
+
+  /// [thaiTime] must already be in Thailand time (see `toThaiTime`).
+  bool isActiveAt(DateTime thaiTime) {
+    final day = reopensOn;
+    return day == null ||
+        DateTime.utc(
+          thaiTime.year,
+          thaiTime.month,
+          thaiTime.day,
+        ).isBefore(DateTime.utc(day.year, day.month, day.day));
+  }
+
+  Map<String, Object?> toJson() => {
+    'reopensOn': reopensOn?.toIso8601String().substring(0, 10),
+  };
+
+  factory ShopClosure.fromJson(Map<String, dynamic> json) {
+    final day = DateTime.tryParse(jsonString(json['reopensOn']));
+    return ShopClosure(
+      reopensOn: day == null
+          ? null
+          : DateTime.utc(day.year, day.month, day.day),
+    );
+  }
+}
+
 class ShopProfile {
   final String shopName;
   final String description;
@@ -92,6 +125,10 @@ class ShopProfile {
   final String locationLabel;
   final OpeningHours openingHours;
 
+  /// Set while the owner keeps the shop closed, null otherwise. It may be
+  /// over already: ask [isClosedByOwnerAt].
+  final ShopClosure? closure;
+
   const ShopProfile({
     required this.shopName,
     this.description = '',
@@ -99,7 +136,15 @@ class ShopProfile {
     required this.location,
     this.locationLabel = '',
     this.openingHours = const OpeningHours(),
+    this.closure,
   });
+
+  /// [thaiTime] must already be in Thailand time (see `toThaiTime`).
+  bool isClosedByOwnerAt(DateTime thaiTime) =>
+      closure?.isActiveAt(thaiTime) ?? false;
+
+  bool isOpenAt(DateTime thaiTime) =>
+      !isClosedByOwnerAt(thaiTime) && openingHours.isOpenAt(thaiTime);
 
   bool get isComplete =>
       shopName.trim().isNotEmpty &&
@@ -113,6 +158,7 @@ class ShopProfile {
     'location': location.toJson(),
     'locationLabel': locationLabel,
     'openingHours': openingHours.toJson(),
+    if (closure != null) 'closure': closure!.toJson(),
   };
 
   factory ShopProfile.fromJson(Map<String, dynamic> json) => ShopProfile(
@@ -127,6 +173,9 @@ class ShopProfile {
         : GeoLocation(0, 0),
     locationLabel: jsonString(json['locationLabel']),
     openingHours: OpeningHours.fromJson(jsonObject(json['openingHours'])),
+    closure: json['closure'] is Map<String, dynamic>
+        ? ShopClosure.fromJson(json['closure'] as Map<String, dynamic>)
+        : null,
   );
 
   ShopProfile copyWith({
@@ -136,6 +185,8 @@ class ShopProfile {
     GeoLocation? location,
     String? locationLabel,
     OpeningHours? openingHours,
+    ShopClosure? closure,
+    bool clearClosure = false,
   }) => ShopProfile(
     shopName: shopName ?? this.shopName,
     description: description ?? this.description,
@@ -143,5 +194,6 @@ class ShopProfile {
     location: location ?? this.location,
     locationLabel: locationLabel ?? this.locationLabel,
     openingHours: openingHours ?? this.openingHours,
+    closure: clearClosure ? null : closure ?? this.closure,
   );
 }

@@ -85,6 +85,34 @@ void main() {
     appState.signInVerifiedPhone('0800000001') == PhoneSignInResult.signedIn;
   });
 
+  test('only the member who blocked can undo it', () {
+    expect(appState.blockUser('user_03'), isNull);
+
+    appState.currentUser = appState.userById('user_03')!;
+    expect(appState.blockedUsersForCurrentUser(), isEmpty);
+    appState.unblockUser('user_01');
+    expect(appState.isBlocked('user_01'), isTrue);
+
+    appState.currentUser = appState.userById('user_01')!;
+    expect(appState.blockedUsersForCurrentUser().map((user) => user.id), [
+      'user_03',
+    ]);
+    appState.unblockUser('user_03');
+    expect(appState.isBlocked('user_03'), isFalse);
+  });
+
+  test('when both block each other, both must undo it', () {
+    appState.blockUser('user_03');
+    appState.currentUser = appState.userById('user_03')!;
+    appState.blockUser('user_01');
+    appState.unblockUser('user_01');
+    expect(appState.isBlocked('user_01'), isTrue);
+
+    appState.currentUser = appState.userById('user_01')!;
+    appState.unblockUser('user_03');
+    expect(appState.isBlocked('user_03'), isFalse);
+  });
+
   test('blocking works both ways, filters products, and can be undone', () {
     expect(appState.addToCart(productById(appState, 'prod_2')), isNull);
     final conversation = appState.conversations.firstWhere(
@@ -125,8 +153,8 @@ void main() {
 
     appState.currentUser = appState.userById('user_03')!;
     expect(appState.isBlocked('user_01'), isTrue);
-    expect(appState.unblockUser('user_01'), isNull);
     appState.currentUser = appState.userById('user_01')!;
+    expect(appState.unblockUser('user_03'), isNull);
     expect(appState.addToCart(productById(appState, 'prod_2')), isNull);
     expect(
       appState.productsNearby(radiusKm: 100).map((item) => item.product.id),

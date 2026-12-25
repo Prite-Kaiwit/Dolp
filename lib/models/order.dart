@@ -208,6 +208,16 @@ class OrderModel {
     ).map((event) => OrderEvent.fromJson(jsonObject(event))).toList(),
   );
 
+  /// Meeting a little late is normal; after this it is worth asking.
+  static const meetupGrace = Duration(hours: 2);
+
+  /// The agreed time has passed and neither side has said what happened.
+  bool isMeetupOverdue([DateTime? now]) =>
+      status == OrderStatus.pending &&
+      handedOverAt == null &&
+      agreedTime != null &&
+      (now ?? DateTime.now()).isAfter(agreedTime!.add(meetupGrace));
+
   OrderModel copyWith({
     String? id,
     String? buyerId,

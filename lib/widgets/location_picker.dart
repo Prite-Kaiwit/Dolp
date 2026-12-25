@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'sea_motion.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -60,6 +61,9 @@ class _LocationPickerState extends State<LocationPicker> {
   bool _isLoadingLocation = false;
   bool _hasTileError = false;
   bool _draggingPin = false;
+
+  /// The area had a name at some point, so leaving it empty is a mistake.
+  late bool _labelTouched = widget.initialLocationLabel.isNotEmpty;
   String? _locationError;
 
   @override
@@ -96,7 +100,10 @@ class _LocationPickerState extends State<LocationPicker> {
       children: [
         Text(
           widget.title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: AppFont.body,
+          ),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -117,14 +124,17 @@ class _LocationPickerState extends State<LocationPicker> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               _locationError!,
-              style: const TextStyle(color: AppColors.error, fontSize: 12),
+              style: const TextStyle(
+                color: AppColors.error,
+                fontSize: AppFont.tiny,
+              ),
             ),
           ),
         const SizedBox(height: 4),
         const Text(
           'หรือเลือกย่านตัวอย่าง',
           style: TextStyle(
-            fontSize: 12,
+            fontSize: AppFont.tiny,
             fontWeight: FontWeight.w600,
             color: AppColors.graySecondary,
           ),
@@ -149,7 +159,7 @@ class _LocationPickerState extends State<LocationPicker> {
         const Text(
           'ปักหมุดบนแผนที่ (แตะเพื่อเลือก หรือกดค้างแล้วลากหมุด)',
           style: TextStyle(
-            fontSize: 12,
+            fontSize: AppFont.tiny,
             fontWeight: FontWeight.w600,
             color: AppColors.graySecondary,
           ),
@@ -158,7 +168,7 @@ class _LocationPickerState extends State<LocationPicker> {
         SizedBox(
           height: 230,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(AppRadius.medium),
             child: Stack(
               children: [
                 FlutterMap(
@@ -211,10 +221,12 @@ class _LocationPickerState extends State<LocationPicker> {
                               onPanUpdate: _dragPin,
                               onPanEnd: (_) =>
                                   setState(() => _draggingPin = false),
-                              child: const Icon(
-                                Icons.location_on,
-                                size: 42,
-                                color: AppColors.oceanBlue,
+                              child: const RipplePin(
+                                child: Icon(
+                                  Icons.location_on,
+                                  size: 42,
+                                  color: AppColors.oceanBlue,
+                                ),
                               ),
                             ),
                           ),
@@ -229,7 +241,7 @@ class _LocationPickerState extends State<LocationPicker> {
                       child: Center(child: Text('โหลดแผนที่ไม่ได้')),
                     ),
                   ),
-                const Positioned(left: 8, bottom: 8, child: _MapAttribution()),
+                const Positioned(left: 8, bottom: 8, child: MapAttribution()),
               ],
             ),
           ),
@@ -244,7 +256,9 @@ class _LocationPickerState extends State<LocationPicker> {
             hintText: 'เช่น ต.ท่าช้าง',
             helperText: 'ระบุย่านกว้าง ๆ เท่านั้น ไม่ต้องกรอกบ้านเลขที่',
             errorText: _locationErrorLabel,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadius.medium),
+            ),
           ),
         ),
         const SizedBox(height: 4),
@@ -258,20 +272,18 @@ class _LocationPickerState extends State<LocationPicker> {
               labelText: 'ที่อยู่หรือจุดสังเกต (ไม่บังคับ)',
               helperText: 'เห็นเฉพาะคุณ และคู่ที่ตกลงนัดแล้ว',
               border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(AppRadius.medium),
               ),
             ),
           ),
         if (widget.showPrivacyNotice)
           Text(
             selected == null
-                ? 'กรุณาเลือกจุดบนแผนที่หรือย่านตัวอย่าง'
+                ? 'เลือกจุดบนแผนที่หรือย่านตัวอย่าง'
                 : 'ผู้ซื้อจะเห็นแค่ตำแหน่งโดยประมาณ ที่อยู่จริงบอกในแชทเมื่อตกลงกัน',
-            style: TextStyle(
-              fontSize: 12,
-              color: selected == null
-                  ? AppColors.error
-                  : AppColors.graySecondary,
+            style: const TextStyle(
+              fontSize: AppFont.small,
+              color: AppColors.graySecondary,
             ),
           ),
       ],
@@ -279,13 +291,14 @@ class _LocationPickerState extends State<LocationPicker> {
   }
 
   String? get _locationErrorLabel {
-    if (_locationLabelController.text.trim().isEmpty) {
+    if (_labelTouched && _locationLabelController.text.trim().isEmpty) {
       return 'กรุณากรอกย่านโดยประมาณ';
     }
     return null;
   }
 
   void _notifyChanged() {
+    if (_locationLabelController.text.isNotEmpty) _labelTouched = true;
     widget.onChanged(
       LocationSelection(
         exactLocation: _exactLocation,
@@ -383,26 +396,5 @@ class _LocationPickerState extends State<LocationPicker> {
     } finally {
       if (mounted) setState(() => _isLoadingLocation = false);
     }
-  }
-}
-
-class _MapAttribution extends StatelessWidget {
-  const _MapAttribution();
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(4),
-      ),
-      child: const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-        child: Text(
-          '© OpenStreetMap contributors',
-          style: TextStyle(fontSize: 10, color: AppColors.deepNavy),
-        ),
-      ),
-    );
   }
 }

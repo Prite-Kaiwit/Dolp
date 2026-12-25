@@ -80,6 +80,9 @@ void main() {
     );
     expect(appState.currentUser.phoneVerified, isTrue);
     expect(appState.currentUser.authUid, 'uid-new');
+    expect(appState.currentUser.rating, 0);
+    expect(appState.currentUser.reviewCount, 0);
+    expect(appState.currentUser.successfulDeals, 0);
 
     appState.loginAsGuest();
     expect(appState.signInVerifiedPhone(phone), PhoneSignInResult.signedIn);

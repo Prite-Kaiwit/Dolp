@@ -18,6 +18,9 @@ class PhoneOtpScreen extends StatefulWidget {
   final String? name;
   final AccountType accountType;
   final ShopProfile? shop;
+
+  /// Photo picked for a new [shop], as a data URI.
+  final String? shopPhoto;
   final GoogleAccount? google;
 
   const PhoneOtpScreen({
@@ -26,6 +29,7 @@ class PhoneOtpScreen extends StatefulWidget {
     this.name,
     this.accountType = AccountType.person,
     this.shop,
+    this.shopPhoto,
     this.google,
   });
 
@@ -35,7 +39,8 @@ class PhoneOtpScreen extends StatefulWidget {
   State<PhoneOtpScreen> createState() => _PhoneOtpScreenState();
 }
 
-class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
+class _PhoneOtpScreenState extends State<PhoneOtpScreen>
+    with WidgetsBindingObserver {
   final List<TextEditingController> _otpControllers = List.generate(
     6,
     (_) => TextEditingController(),
@@ -46,12 +51,38 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
   String? _otpError;
   PhoneCodeRequest? _request;
   bool _sending = false;
+
+  /// Ends the wait for a code that is not going to come.
+  Completer<PhoneCodeRequest>? _giveUp;
+  Timer? _giveUpTimer;
   bool _verifying = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _sendCode();
+  }
+
+  /// Google may check the device on a page in the browser. Closed unfinished,
+  /// it never answers, so do not wait long once the user is back here.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _sending) {
+      _giveUpAfter(
+        const Duration(seconds: 15),
+        'ตรวจสอบไม่เสร็จ จึงยังไม่ได้ส่งรหัส กรุณากดส่งรหัสอีกครั้ง',
+      );
+    }
+  }
+
+  void _giveUpAfter(Duration wait, String message) {
+    final giveUp = _giveUp;
+    _giveUpTimer?.cancel();
+    _giveUpTimer = Timer(wait, () {
+      if (giveUp == null || giveUp.isCompleted) return;
+      giveUp.completeError(PhoneAuthFailure(message));
+    });
   }
 
   Future<void> _sendCode() async {
@@ -59,17 +90,16 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
       _sending = true;
       _otpError = null;
     });
+    final giveUp = _giveUp = Completer<PhoneCodeRequest>();
+    _giveUpAfter(
+      const Duration(seconds: 90),
+      'ส่งรหัสไม่สำเร็จ กรุณากดส่งรหัสอีกครั้ง',
+    );
     try {
-      // A reCAPTCHA check left unanswered never completes, so give up
-      // after a while and let the user ask for a new code.
-      final request = await AppState().phoneAuth
-          .sendCode(widget.phone)
-          .timeout(
-            const Duration(seconds: 90),
-            onTimeout: () => throw const PhoneAuthFailure(
-              'ส่งรหัสไม่สำเร็จ กรุณากดส่งรหัสอีกครั้ง',
-            ),
-          );
+      final request = await Future.any([
+        AppState().phoneAuth.sendCode(widget.phone),
+        giveUp.future,
+      ]);
       if (!mounted) return;
       setState(() {
         _request = request;
@@ -84,6 +114,8 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
         _resendSeconds = 0;
         _otpError = error.message;
       });
+    } finally {
+      _giveUpTimer?.cancel();
     }
   }
 
@@ -155,6 +187,13 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
         });
         return;
       }
+      final photo = widget.shopPhoto;
+      if (photo != null) {
+        state.updateCurrentUserProfile(
+          name: state.currentUser.name,
+          avatarUrl: photo,
+        );
+      }
     } else {
       final google = widget.google;
       if (google != null) {
@@ -196,6 +235,8 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _giveUpTimer?.cancel();
     _countdownTimer?.cancel();
     for (final controller in _otpControllers) {
       controller.dispose();
@@ -225,27 +266,39 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
               const SizedBox(height: 20),
               const Text(
                 'กรอกรหัสยืนยัน 6 หลัก',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                style: TextStyle(
+                  fontSize: AppFont.heading,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               const SizedBox(height: 8),
               const Text(
                 'ส่งรหัส OTP ไปยังเบอร์โทรศัพท์',
-                style: TextStyle(fontSize: 14, color: AppColors.graySecondary),
+                style: TextStyle(
+                  fontSize: AppFont.body,
+                  color: AppColors.graySecondary,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 widget.phone,
                 style: const TextStyle(
-                  fontSize: 16,
+                  fontSize: AppFont.strong,
                   fontWeight: FontWeight.bold,
                   color: AppColors.oceanBlue,
                 ),
               ),
               const SizedBox(height: 8),
               Text(
-                _sending ? 'กำลังส่งรหัส OTP...' : 'รหัสมีอายุ 5 นาที',
+                _sending
+                    ? 'กำลังส่งรหัส OTP...\n'
+                          'ถ้ามีหน้าตรวจสอบเปิดขึ้นมา กรุณาทำให้เสร็จก่อน'
+                    : _request == null
+                    ? 'ยังไม่ได้ส่งรหัส'
+                    : 'รหัสมีอายุ 5 นาที',
+                textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: AppFont.tiny,
                   color: AppColors.graySecondary,
                 ),
               ),
@@ -259,11 +312,13 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                     child: TextField(
                       controller: _otpControllers[index],
                       focusNode: _focusNodes[index],
+                      // No code can be right before one has been sent.
+                      enabled: _request != null && !_sending,
                       keyboardType: TextInputType.number,
                       textAlign: TextAlign.center,
                       maxLength: 1,
                       style: const TextStyle(
-                        fontSize: 20,
+                        fontSize: AppFont.heading,
                         fontWeight: FontWeight.bold,
                       ),
                       decoration: InputDecoration(
@@ -274,7 +329,7 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                         filled: true,
                         fillColor: AppColors.grayBg,
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(AppRadius.medium),
                         ),
                       ),
                       onChanged: (value) {
@@ -296,20 +351,22 @@ class _PhoneOtpScreenState extends State<PhoneOtpScreen> {
                 const SizedBox(height: 10),
                 Text(
                   _otpError!,
-                  style: const TextStyle(color: AppColors.error, fontSize: 12),
+                  style: const TextStyle(
+                    color: AppColors.error,
+                    fontSize: AppFont.tiny,
+                  ),
                 ),
               ],
               const SizedBox(height: 20),
-              TextButton(
-                onPressed: _resendSeconds == 0 && !_sending
-                    ? _resendCode
-                    : null,
-                child: Text(
-                  _resendSeconds == 0
-                      ? 'ส่งรหัสอีกครั้ง'
-                      : 'ส่งรหัสอีกครั้งใน $_resendSeconds วินาที',
+              if (!_sending)
+                TextButton(
+                  onPressed: _resendSeconds == 0 ? _resendCode : null,
+                  child: Text(
+                    _resendSeconds == 0
+                        ? 'ส่งรหัสอีกครั้ง'
+                        : 'ส่งรหัสอีกครั้งใน $_resendSeconds วินาที',
+                  ),
                 ),
-              ),
               const Spacer(),
               SizedBox(
                 width: double.infinity,

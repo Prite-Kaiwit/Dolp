@@ -47,6 +47,13 @@ class PhoneAuthFailure implements Exception {
 /// "Phone numbers for testing" (code 123456); see docs/TEST_ACCOUNTS.md.
 const firebaseTestPhones = {'0800000001', '0800000002', '0800000009'};
 
+/// Whether to skip Google's device check (Play Integrity, or a reCAPTCHA page
+/// in the browser), which can fail on emulators and sideloaded APKs. Firebase
+/// then accepts only its test numbers, so a debug build also works with a test
+/// number added later, and refuses any other number at once.
+bool skipsDeviceCheck(String localPhone, {bool debug = kDebugMode}) =>
+    debug || firebaseTestPhones.contains(localPhone);
+
 /// `0812345678` -> `+66812345678`.
 String toThaiE164(String localPhone) {
   final digits = localPhone.replaceAll(RegExp(r'\D'), '');
@@ -60,6 +67,10 @@ class FirebasePhoneAuthService implements PhoneAuthService {
 
   final FirebaseAuth _auth;
 
+  /// Resend token of the last code sent to each phone. Asked again within a
+  /// minute without it, Firebase sends nothing and never answers.
+  final _resendTokens = <String, int>{};
+
   @override
   Future<PhoneCodeRequest> sendCode(String localPhone) async {
     final phone = toThaiE164(localPhone);
@@ -72,18 +83,14 @@ class FirebasePhoneAuthService implements PhoneAuthService {
           confirmation: confirmation,
         );
       }
-      // Test numbers need no SMS, so skip the device check (Play Integrity,
-      // or a reCAPTCHA page in the browser) that can fail on sideloaded APKs
-      // and emulators. Firebase only allows this for its test numbers.
       await _auth.setSettings(
-        appVerificationDisabledForTesting: firebaseTestPhones.contains(
-          localPhone,
-        ),
+        appVerificationDisabledForTesting: skipsDeviceCheck(localPhone),
       );
       final completer = Completer<PhoneCodeRequest>();
       await _auth.verifyPhoneNumber(
         phoneNumber: phone,
         timeout: const Duration(seconds: 60),
+        forceResendingToken: _resendTokens[phone],
         verificationCompleted: (credential) async {
           if (completer.isCompleted) return;
           try {
@@ -95,13 +102,15 @@ class FirebasePhoneAuthService implements PhoneAuthService {
               ),
             );
           } on FirebaseAuthException catch (error) {
-            completer.completeError(_failure(error));
+            completer.completeError(failureFor(error));
           }
         },
         verificationFailed: (error) {
-          if (!completer.isCompleted) completer.completeError(_failure(error));
+          if (completer.isCompleted) return;
+          completer.completeError(failureFor(error));
         },
         codeSent: (verificationId, resendToken) {
+          if (resendToken != null) _resendTokens[phone] = resendToken;
           if (completer.isCompleted) return;
           completer.complete(
             PhoneCodeRequest(
@@ -111,11 +120,21 @@ class FirebasePhoneAuthService implements PhoneAuthService {
             ),
           );
         },
-        codeAutoRetrievalTimeout: (_) {},
+        // Without a token (the app was restarted) this is the only answer:
+        // the code sent earlier, which can still be typed in.
+        codeAutoRetrievalTimeout: (verificationId) {
+          if (completer.isCompleted) return;
+          completer.complete(
+            PhoneCodeRequest(
+              localPhone: localPhone,
+              verificationId: verificationId,
+            ),
+          );
+        },
       );
       return completer.future;
     } on FirebaseAuthException catch (error) {
-      throw _failure(error);
+      throw failureFor(error);
     }
   }
 
@@ -136,7 +155,7 @@ class FirebasePhoneAuthService implements PhoneAuthService {
       }
       return result.user!.uid;
     } on FirebaseAuthException catch (error) {
-      throw _failure(error);
+      throw failureFor(error);
     }
   }
 
@@ -146,9 +165,14 @@ class FirebasePhoneAuthService implements PhoneAuthService {
     await _auth.signInAnonymously();
   }
 
-  static PhoneAuthFailure _failure(FirebaseAuthException error) {
+  @visibleForTesting
+  static PhoneAuthFailure failureFor(FirebaseAuthException error) {
     debugPrint('Phone auth failed: ${error.code} ${error.message}');
-    return PhoneAuthFailure(switch (error.code) {
+    // Android reports this one as `unknown`, naming it only in the message.
+    final code = '${error.message}'.contains('BILLING_NOT_ENABLED')
+        ? 'billing-not-enabled'
+        : error.code;
+    return PhoneAuthFailure(switch (code) {
       'invalid-verification-code' => 'รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง',
       'session-expired' || 'code-expired' => 'รหัส OTP หมดอายุ กรุณาขอรหัสใหม่',
       'invalid-phone-number' => 'เบอร์โทรศัพท์ไม่ถูกต้อง',
@@ -157,6 +181,11 @@ class FirebasePhoneAuthService implements PhoneAuthService {
       'operation-not-allowed' => 'ยังไม่ได้เปิดการเข้าสู่ระบบด้วยเบอร์โทร',
       'billing-not-enabled' =>
         'ส่ง SMS จริงไม่ได้ในแพ็กเกจฟรี ใช้เบอร์ทดสอบแทน',
+      // What Firebase answers when the skipped device check was needed.
+      'missing-client-identifier' ||
+      'invalid-app-credential' ||
+      'app-not-authorized' when kDebugMode =>
+        'ตัวทดสอบนี้ใช้ได้เฉพาะเบอร์ทดสอบที่เพิ่มไว้ใน Firebase Console',
       'network-request-failed' => 'เชื่อมต่ออินเทอร์เน็ตไม่ได้',
       _ => 'ส่งหรือตรวจรหัส OTP ไม่สำเร็จ (${error.code})',
     });

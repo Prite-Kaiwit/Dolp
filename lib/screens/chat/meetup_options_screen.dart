@@ -10,6 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../utils/distance.dart';
 import '../../widgets/location_picker.dart';
 import '../../widgets/safety_tips_sheet.dart';
+import '../../utils/thai_format.dart';
 
 Future<void> showMeetupOptionsSheet(
   BuildContext context, {
@@ -122,14 +123,17 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
                 height: 4,
                 decoration: BoxDecoration(
                   color: AppColors.grayLine,
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(AppRadius.small),
                 ),
               ),
             ),
             const SizedBox(height: 16),
             const Text(
               'เสนอนัดรับ',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: AppFont.heading,
+              ),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -155,9 +159,6 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
                 decoration: InputDecoration(
                   labelText: 'ชื่อสถานที่',
                   hintText: 'เช่น หน้าร้านสะดวกซื้อสาขา...',
-                  errorText: _placeController.text.trim().isEmpty
-                      ? 'กรุณาระบุชื่อสถานที่'
-                      : null,
                   border: OutlineInputBorder(),
                 ),
               ),
@@ -174,7 +175,7 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
                   child: OutlinedButton.icon(
                     onPressed: _pickDate,
                     icon: const Icon(Icons.calendar_today_outlined),
-                    label: Text(_formatDate(_date)),
+                    label: Text(formatThaiDate(_date)),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -182,7 +183,7 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
                   child: OutlinedButton.icon(
                     onPressed: _pickTime,
                     icon: const Icon(Icons.schedule),
-                    label: Text(_time.format(context)),
+                    label: Text('${formatThaiClock(_scheduledAt)} น.'),
                   ),
                 ),
               ],
@@ -190,14 +191,20 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
             if (!_scheduledAt.isAfter(DateTime.now()))
               const Text(
                 'วันและเวลานัดต้องอยู่ในอนาคต',
-                style: TextStyle(color: AppColors.error, fontSize: 12),
+                style: TextStyle(
+                  color: AppColors.error,
+                  fontSize: AppFont.tiny,
+                ),
               )
             else if (_scheduledAt.isAfter(
               DateTime.now().add(const Duration(days: kMeetupMaxDaysAhead)),
             ))
               const Text(
                 'เลือกวันและเวลาได้ไม่เกิน 30 วัน',
-                style: TextStyle(color: AppColors.error, fontSize: 12),
+                style: TextStyle(
+                  color: AppColors.error,
+                  fontSize: AppFont.tiny,
+                ),
               ),
             const SizedBox(height: 8),
             TextField(
@@ -254,11 +261,11 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
     padding: const EdgeInsets.all(12),
     decoration: BoxDecoration(
       color: AppColors.warningPale,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(AppRadius.medium),
     ),
     child: Text(
       'บ้านผู้ขาย (ย่าน ${widget.product.locationLabel})\nนัดช่วงกลางวัน ชวนเพื่อนไปด้วย และแจ้งคนใกล้ชิดก่อนเดินทาง',
-      style: const TextStyle(fontSize: 13),
+      style: const TextStyle(fontSize: AppFont.small),
     ),
   );
 
@@ -277,7 +284,9 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
               color: selected ? AppColors.oceanBlue : AppColors.graySecondary,
             ),
             title: Text(spot.name),
-            subtitle: Text('${spot.type.label} · ${formatDistance(km)}'),
+            subtitle: Text(
+              '${spot.type.label}  ห่างจากสินค้า ${formatDistanceShort(km)}',
+            ),
             onTap: () => setState(() {
               _suggestedSpot = spot;
               _placeController.text = spot.name;
@@ -293,7 +302,10 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
     children: [
       const Text(
         'เลือกสถานที่สาธารณะร่วมกัน ไม่ใช่ที่อยู่ผู้ขาย',
-        style: TextStyle(fontSize: 12, color: AppColors.graySecondary),
+        style: TextStyle(
+          fontSize: AppFont.tiny,
+          color: AppColors.graySecondary,
+        ),
       ),
       const SizedBox(height: 8),
       LocationPicker(
@@ -360,9 +372,6 @@ class _MeetupOptionsSheetState extends State<_MeetupOptionsSheet> {
     }
     Navigator.pop(context);
   }
-
-  String _formatDate(DateTime date) =>
-      '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
 }
 
 extension on SuggestedSpotType {

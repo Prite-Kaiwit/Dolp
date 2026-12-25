@@ -61,7 +61,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   /// Creates the account for the already verified phone.
-  void _registerVerified({ShopProfile? shop}) {
+  void _registerVerified({ShopProfile? shop, String? shopPhoto}) {
     final state = AppState();
     final registered = state.registerVerifiedPhone(
       name: _nameController.text.trim(),
@@ -74,7 +74,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       showAuthMessage(context, 'เบอร์โทรนี้มีบัญชีแล้ว กรุณาเข้าสู่ระบบ');
       return;
     }
-    final photo = widget.photoUrl;
+    final photo = shopPhoto ?? widget.photoUrl;
     if (photo != null && photo.isNotEmpty) {
       state.updateCurrentUserProfile(
         name: state.currentUser.name,
@@ -105,8 +105,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
       MaterialPageRoute(
         builder: (setupContext) => ShopSetupScreen(
           mode: ShopSetupMode.register,
-          onSubmitted: (profile) => widget.phoneVerified
-              ? _registerVerified(shop: profile)
+          submitLabel: widget.phoneVerified ? null : 'ต่อไป ยืนยันเบอร์โทร',
+          onSubmitted: (profile, photo) => widget.phoneVerified
+              ? _registerVerified(shop: profile, shopPhoto: photo)
               : Navigator.push(
                   setupContext,
                   MaterialPageRoute(
@@ -115,6 +116,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       phone: phone,
                       accountType: AccountType.shop,
                       shop: profile,
+                      shopPhoto: photo,
                     ),
                   ),
                 ),
@@ -127,13 +129,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
     final selected = _accountType == type;
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.medium),
         onTap: () => setState(() => _accountType = type),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 16),
           decoration: BoxDecoration(
             color: selected ? AppColors.aquaPale : AppColors.white,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadius.medium),
             border: Border.all(
               color: selected ? AppColors.oceanBlue : AppColors.grayLine,
               width: selected ? 2 : 1,
@@ -147,7 +149,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 label,
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
-                  fontSize: 14,
+                  fontSize: AppFont.body,
                 ),
               ),
             ],
@@ -191,7 +193,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       : 'ชื่อที่แสดง',
                   style: const TextStyle(
                     fontWeight: FontWeight.w600,
-                    fontSize: 14,
+                    fontSize: AppFont.body,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -214,7 +216,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
                 const Text(
                   'เบอร์โทรศัพท์',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: AppFont.body,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 TextFormField(
@@ -268,7 +273,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                         child: Text(
                           'ฉันยอมรับข้อกำหนดการใช้งานและแนวทางซื้อขายอย่างระมัดระวัง',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: AppFont.tiny,
                             color: AppColors.graySecondary,
                           ),
                         ),
@@ -295,7 +300,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                           ? 'ลงทะเบียน'
                           : 'ลงทะเบียนและรับรหัส OTP',
                       style: const TextStyle(
-                        fontSize: 15,
+                        fontSize: AppFont.strong,
                         fontWeight: FontWeight.bold,
                       ),
                     ),

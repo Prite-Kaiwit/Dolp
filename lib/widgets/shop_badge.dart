@@ -12,7 +12,7 @@ class ShopBadge extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: AppColors.aquaPale,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadius.small),
         border: Border.all(color: AppColors.oceanBlue),
       ),
       child: const Row(
@@ -26,7 +26,7 @@ class ShopBadge extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: AppFont.tiny,
                 fontWeight: FontWeight.bold,
                 color: AppColors.oceanBlue,
               ),

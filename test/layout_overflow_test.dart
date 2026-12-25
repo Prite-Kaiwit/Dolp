@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:moor_market/constants/app_info.dart';
 import 'package:moor_market/models/area_alert_subscription.dart';
@@ -14,15 +13,27 @@ import 'package:moor_market/screens/admin/admin_dashboard_screen.dart';
 import 'package:moor_market/screens/auth/shop_setup_screen.dart';
 import 'package:moor_market/screens/chat/chat_room_screen.dart';
 import 'package:moor_market/screens/home/create_listing_screen.dart';
+import 'package:moor_market/screens/home/home_feed_screen.dart';
+import 'package:moor_market/screens/chat/chat_list_screen.dart';
+import 'package:moor_market/screens/home/my_listings_screen.dart';
+import 'package:moor_market/screens/home/product_detail_screen.dart';
 import 'package:moor_market/screens/home/search_filter_screen.dart';
 import 'package:moor_market/screens/order/cart_screen.dart';
 import 'package:moor_market/screens/order/order_history_screen.dart';
 import 'package:moor_market/screens/profile/area_alert_settings_screen.dart';
+import 'package:moor_market/screens/profile/help_screen.dart';
+import 'package:moor_market/screens/profile/my_shop_screen.dart';
+import 'package:moor_market/screens/order/order_status_screen.dart';
+import 'package:moor_market/screens/order/order_summary_screen.dart';
+import 'package:moor_market/screens/profile/notifications_screen.dart';
+import 'package:moor_market/screens/profile/profile_screen.dart';
+import 'package:moor_market/screens/profile/public_user_profile_screen.dart';
+import 'package:moor_market/screens/profile/sales_summary_screen.dart';
+import 'package:moor_market/screens/profile/settings_screen.dart';
 import 'package:moor_market/screens/profile/shop_profile_screen.dart';
 import 'package:moor_market/screens/review_safety/report_screen.dart';
 import 'package:moor_market/state/app_state.dart';
 import 'package:moor_market/widgets/product_card.dart';
-import 'package:moor_market/widgets/shop_badge.dart';
 import 'package:moor_market/widgets/shop_result_card.dart';
 
 void main() {
@@ -174,37 +185,101 @@ void main() {
     }
   });
 
+  testWidgets('stress refreshed screens at narrow widths and text scales', (
+    tester,
+  ) async {
+    appState.products = [
+      stressProduct,
+      stressShopProduct,
+      ...appState.products,
+    ];
+    appState.users = [...appState.users, stressShop];
+    appState.addToCart(stressProduct);
+    appState.addToCart(stressShopProduct);
+    appState.signInVerifiedPhone('0800000001');
+    final broken = <String>[];
+    appState.orders = [
+      appState.orders
+          .firstWhere((order) => order.id == 'ORD-2026-0901')
+          .copyWith(
+            id: 'late-order',
+            agreedTime: DateTime.now().subtract(const Duration(days: 5)),
+          ),
+      ...appState.orders,
+    ];
+    for (final (name, screen) in [
+      ('detail', ProductDetailScreen(product: stressProduct)),
+      ('shop detail', ProductDetailScreen(product: stressShopProduct)),
+      ('order', const OrderStatusScreen(orderId: 'ORD-2026-0901')),
+      ('finished order', const OrderStatusScreen(orderId: 'ORD-2026-0814')),
+      ('late order', const OrderStatusScreen(orderId: 'late-order')),
+      ('orders', const OrderHistoryScreen()),
+      ('help', const HelpScreen(teamEmail: 'dolp.team.support@example.com')),
+      ('summary', const OrderSummaryScreen(sellerId: 'user_02')),
+      ('profile', const ProfileScreen()),
+      ('seller', const PublicUserProfileScreen(userId: 'user_03')),
+      ('chats', const ChatListScreen()),
+      ('notifications', const NotificationsScreen()),
+      ('settings', const SettingsScreen()),
+      ('sales', const SalesSummaryScreen()),
+    ]) {
+      for (final width in widths) {
+        for (final scale in textScales) {
+          await _pumpScreen(tester, width, scale, screen);
+          final error = tester.takeException();
+          if (error != null) broken.add('$name $width/$scale: $error');
+        }
+      }
+    }
+    appState.signInVerifiedPhone('0800000011');
+    for (final width in widths) {
+      for (final scale in textScales) {
+        await _pumpScreen(tester, width, scale, const MyListingsScreen());
+        final error = tester.takeException();
+        if (error != null) broken.add('my listings $width/$scale: $error');
+      }
+    }
+    expect(broken, isEmpty);
+  });
+
   testWidgets('stress ProductCard at narrow widths and large text scales', (
     tester,
   ) async {
     for (final width in widths) {
       for (final scale in textScales) {
-        appState.signInVerifiedPhone('0800000001') ==
-            PhoneSignInResult.signedIn;
-        final itemWidth = (width - 44) / 2;
         await _pumpScreen(
           tester,
           width,
           scale,
           Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: itemWidth,
-                height:
-                    itemWidth /
-                    productCardGridAspectRatio(TextScaler.linear(scale)),
-                child: ProductCard(
-                  nearbyProduct: NearbyProduct(
-                    product: stressProduct,
-                    distanceKm: 9.9,
-                  ),
-                  onTap: () {},
+            body: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              children: [
+                ProductRow(
+                  index: 0,
+                  products: [
+                    for (final product in [stressProduct, stressShopProduct])
+                      NearbyProduct(product: product, distanceKm: 9.9),
+                  ],
                 ),
-              ),
+              ],
             ),
           ),
         );
         _expectNoLayoutException(tester, 'ProductCard $width/$scale');
+      }
+    }
+  });
+
+  testWidgets('stress home and search at narrow widths and text scales', (
+    tester,
+  ) async {
+    for (final width in widths) {
+      for (final scale in textScales) {
+        for (final screen in const [HomeFeedScreen(), SearchFilterScreen()]) {
+          await _pumpScreen(tester, width, scale, screen);
+          _expectNoLayoutException(tester, '$screen $width/$scale');
+        }
       }
     }
   });
@@ -272,6 +347,20 @@ void main() {
             ChatRoomScreen(conversation: conversation),
           );
           _expectNoLayoutException(tester, 'ChatRoomScreen $width/$scale');
+          final sent = 'ข้อความยาว ' * 6;
+          appState.sendTextMessage(conversation.id, sent);
+          await tester.pumpAndSettle();
+          await tester.drag(find.byType(ListView), const Offset(0, -3000));
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text(sent.trim()).last);
+          await tester.pumpAndSettle();
+          await tester.longPress(find.text(sent.trim()).last);
+          await tester.pumpAndSettle();
+          _expectNoLayoutException(tester, 'unsend menu $width/$scale');
+          await tester.tap(find.text('ยกเลิกข้อความ'));
+          await tester.pumpAndSettle();
+          expect(find.text('ยกเลิกข้อความแล้ว'), findsWidgets);
+          _expectNoLayoutException(tester, 'unsent message $width/$scale');
         }
       }
     },
@@ -349,69 +438,6 @@ void main() {
     },
   );
 
-  testWidgets('stress shop-seller ProductCard at narrow widths and scales', (
-    tester,
-  ) async {
-    for (final width in widths) {
-      for (final scale in textScales) {
-        appState.signInVerifiedPhone('0800000001') ==
-            PhoneSignInResult.signedIn;
-        final itemWidth = (width - 44) / 2;
-        await _pumpScreen(
-          tester,
-          width,
-          scale,
-          Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: itemWidth,
-                height:
-                    itemWidth /
-                    productCardGridAspectRatio(TextScaler.linear(scale)),
-                child: ProductCard(
-                  nearbyProduct: NearbyProduct(
-                    product: stressShopProduct,
-                    distanceKm: 9.9,
-                  ),
-                  onTap: () {},
-                ),
-              ),
-            ),
-          ),
-        );
-        _expectNoLayoutException(tester, 'shop ProductCard $width/$scale');
-        final row = tester.getSize(
-          find.byKey(const ValueKey('product-card-seller')),
-        );
-        final badgeLabel = find.descendant(
-          of: find.byType(ShopBadge),
-          matching: find.text('ร้านค้า'),
-        );
-        final paragraph = tester.renderObject<RenderParagraph>(badgeLabel);
-        final rowWidth = tester.getSize(find.byType(LayoutBuilder).last).width;
-        // Badge chrome: 2*6 padding + 2 border + 11 icon + 3 gap.
-        final naturalBadge =
-            paragraph.getMaxIntrinsicWidth(double.infinity) + 12 + 2 + 11 + 3;
-        if (naturalBadge <= rowWidth - 4) {
-          // The badge fits at its natural size, so it must not be ellipsized.
-          expect(
-            paragraph.didExceedMaxLines,
-            isFalse,
-            reason: 'badge label ellipsized $width/$scale',
-          );
-        }
-        final badgeWidth = tester.getSize(find.byType(ShopBadge)).width;
-        // The name takes all space the badge leaves (the test font is far
-        // wider than real fonts, so "more than half" is not testable here).
-        expect(
-          row.width,
-          closeTo((rowWidth - 4 - badgeWidth).clamp(0.0, rowWidth), 0.01),
-          reason: 'name takes leftover $width/$scale',
-        );
-      }
-    }
-  });
-
   testWidgets('stress ShopResultCard at narrow widths and large text scales', (
     tester,
   ) async {
@@ -425,11 +451,12 @@ void main() {
             body: Padding(
               padding: const EdgeInsets.all(16),
               child: ShopResultCard(
+                thaiTime: DateTime.utc(2026, 11, 23, 10),
                 nearbyShop: NearbyShop(
                   shop: stressShop,
                   distanceKm: 9.9,
                   isOpenNow: true,
-                  matchingListingCount: 999,
+                  matchingListings: List.filled(9, stressShopProduct),
                 ),
                 onTap: () {},
                 onAsk: () {},
@@ -445,20 +472,61 @@ void main() {
   testWidgets('stress shop setup at narrow widths and large text scales', (
     tester,
   ) async {
-    for (final mode in ShopSetupMode.values) {
+    for (final step in ShopSetupStep.values) {
       for (final width in widths) {
         for (final scale in textScales) {
           await _pumpScreen(
             tester,
             width,
             scale,
-            ShopSetupScreen(mode: mode, initial: stressShop.shop),
+            ShopSetupScreen(
+              key: ValueKey('$step $width $scale'),
+              mode: ShopSetupMode.edit,
+              editStep: step,
+              initial: stressShop.shop!.copyWith(
+                openingHours: OpeningHours(
+                  days: {
+                    ...stressShop.shop!.openingHours.days,
+                    4: const DayHours(openMinute: 1080, closeMinute: 60),
+                  },
+                ),
+              ),
+            ),
           );
-          _expectNoLayoutException(
-            tester,
-            'ShopSetupScreen $mode $width/$scale',
-          );
+          _expectNoLayoutException(tester, 'Shop $step $width/$scale');
         }
+      }
+    }
+    for (final width in widths) {
+      for (final scale in textScales) {
+        await _pumpScreen(
+          tester,
+          width,
+          scale,
+          ShopSetupScreen(
+            key: ValueKey('$width $scale'),
+            mode: ShopSetupMode.register,
+            initial: stressShop.shop,
+          ),
+        );
+        for (var step = 1; step <= 3; step++) {
+          _expectNoLayoutException(tester, 'Open shop $step $width/$scale');
+          if (step == 3) break;
+          await tester.tap(find.byKey(const ValueKey('shop-setup-submit')));
+          await tester.pumpAndSettle();
+        }
+      }
+    }
+  });
+
+  testWidgets('stress my shop at narrow widths and large text scales', (
+    tester,
+  ) async {
+    appState.currentUser = stressShop;
+    for (final width in widths) {
+      for (final scale in textScales) {
+        await _pumpScreen(tester, width, scale, const MyShopScreen());
+        _expectNoLayoutException(tester, 'MyShopScreen $width/$scale');
       }
     }
   });
@@ -506,7 +574,7 @@ void main() {
           expect(known, isA<FlutterError>());
           expect(known.toString(), contains('overflowed'));
         }
-        await tester.tap(find.text('ร้านค้า').first);
+        await tester.tap(find.byKey(const ValueKey('search-tab-shops')));
         await tester.pumpAndSettle();
         expect(find.byType(ShopResultCard), findsWidgets);
         _expectNoLayoutException(tester, 'Search shops mode $width/$scale');

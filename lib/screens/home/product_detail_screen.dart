@@ -1,20 +1,31 @@
 import 'package:flutter/material.dart';
+import '../../widgets/like_button.dart';
+import '../../widgets/sea_motion.dart';
+import 'package:flutter/services.dart';
+import 'package:share_plus/share_plus.dart';
+
 import '../../models/product.dart';
-import '../../theme/app_theme.dart';
 import '../../state/app_state.dart';
-import '../../widgets/order_status_badge.dart';
-import '../../widgets/nearby_products_map.dart';
-import '../../widgets/product_image.dart';
+import '../../theme/app_theme.dart';
+import '../../utils/avatar_image.dart';
 import '../../utils/distance.dart';
-import '../chat/chat_room_screen.dart';
+import '../../utils/shop_hours.dart';
+import '../../utils/thai_format.dart';
+import '../../utils/thai_time.dart';
+import '../../widgets/app_parts.dart';
+import '../../widgets/nearby_products_map.dart';
+import '../../widgets/order_status_badge.dart';
+import '../../widgets/product_image.dart';
+import '../../widgets/shop_badge.dart';
 import '../auth/login_screen.dart';
+import '../chat/chat_room_screen.dart';
 import '../order/cart_screen.dart';
-import '../review_safety/report_screen.dart';
 import '../profile/public_user_profile_screen.dart';
 import '../profile/shop_profile_screen.dart';
-import '../../widgets/shop_badge.dart';
+import '../review_safety/report_screen.dart';
+import 'my_listings_screen.dart';
 
-class ProductDetailScreen extends StatelessWidget {
+class ProductDetailScreen extends StatefulWidget {
   final ProductModel product;
   final double? nearbyDistanceKm;
 
@@ -25,653 +36,429 @@ class ProductDetailScreen extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    final appState = AppState();
-    final sellerName = appState.sellerDisplayName(
-      product.sellerId,
-      product.sellerName,
-    );
-    final isShopSeller = appState.userById(product.sellerId)?.isShop ?? false;
-    final productDistance =
-        nearbyDistanceKm ??
-        distanceKm(appState.currentLocation, product.publicLocation);
+  State<ProductDetailScreen> createState() => _ProductDetailScreenState();
+}
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('รายละเอียดสินค้า'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.share_outlined),
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('คัดลอกลิงก์ประกาศสินค้าเรียบร้อย'),
-                ),
-              );
-            },
+class _ProductDetailScreenState extends State<ProductDetailScreen> {
+  final _appState = AppState();
+  final _scroll = ScrollController();
+  int _photo = 0;
+
+  /// The photo has left the top, so the bar needs its own background.
+  final _photoKey = GlobalKey();
+  final _cartKey = GlobalKey();
+  bool _scrolled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() {
+      final scrolled = _scroll.offset > _photoHeight - 120;
+      if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  double get _photoHeight => (MediaQuery.sizeOf(context).width / 1.12).clamp(
+    0,
+    MediaQuery.sizeOf(context).height * 0.6,
+  );
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _appState,
+    builder: (context, _) {
+      final product =
+          _appState.products
+              .where((item) => item.id == widget.product.id)
+              .firstOrNull ??
+          widget.product;
+      return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.dark,
+        child: Scaffold(
+          body: Stack(
+            children: [
+              ListView(
+                controller: _scroll,
+                padding: EdgeInsets.zero,
+                children: [
+                  _photos(product),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+                    child: _details(product),
+                  ),
+                ],
+              ),
+              _topBar(product),
+            ],
           ),
-          IconButton(
-            icon: const Icon(Icons.flag_outlined, color: AppColors.error),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ReportScreen(
-                    targetUserId: product.sellerId,
-                    targetName: sellerName,
-                    productId: product.id,
+          bottomNavigationBar: _footer(product),
+        ),
+      );
+    },
+  );
+
+  Widget _photos(ProductModel product) {
+    final count = product.productImages.isEmpty
+        ? 1
+        : product.productImages.length;
+    return ClipRRect(
+      borderRadius: const BorderRadius.vertical(
+        bottom: Radius.circular(AppRadius.sheet),
+      ),
+      child: SizedBox(
+        key: _photoKey,
+        height: _photoHeight,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            PageView.builder(
+              itemCount: count,
+              onPageChanged: (index) => setState(() => _photo = index),
+              itemBuilder: (context, index) =>
+                  ProductImage.forProduct(product, index: index),
+            ),
+            if (product.type != ListingType.sell)
+              Positioned(
+                left: 18,
+                bottom: 18,
+                child: ListingTypeBadge(type: product.type),
+              ),
+            if (count > 1)
+              Positioned(
+                right: 18,
+                bottom: 18,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(AppRadius.small),
+                  ),
+                  child: Text(
+                    'รูป ${_photo + 1}/$count',
+                    style: const TextStyle(
+                      fontSize: AppFont.small,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              );
-            },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _topBar(ProductModel product) => AnimatedContainer(
+    duration: const Duration(milliseconds: 150),
+    color: _scrolled ? AppColors.white : AppColors.white.withValues(alpha: 0),
+    child: SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
+        child: Row(
+          children: [
+            if (Navigator.canPop(context))
+              _roundButton(
+                child: IconButton(
+                  tooltip: 'กลับ',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+              ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _scrolled
+                  ? Text(
+                      product.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: AppFont.strong,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            LikeButton(product.id),
+            const SizedBox(width: 8),
+            _roundButton(
+              child: IconButton(
+                tooltip: 'แชร์ประกาศ',
+                onPressed: () => _share(product),
+                icon: const Icon(Icons.ios_share_rounded, size: 21),
+              ),
+            ),
+            if (product.sellerId != _appState.currentUser.id) ...[
+              const SizedBox(width: 8),
+              _roundButton(
+                child: PopupMenuButton<void>(
+                  tooltip: 'ตัวเลือกเพิ่มเติม',
+                  icon: const Icon(Icons.more_vert_rounded),
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      onTap: () => _open(
+                        ReportScreen(
+                          targetUserId: product.sellerId,
+                          targetName: _sellerName(product),
+                          productId: product.id,
+                        ),
+                      ),
+                      child: const Text('รายงานประกาศนี้'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
+
+  Widget _roundButton({required Widget child}) => Material(
+    color: AppColors.white,
+    shape: const CircleBorder(),
+    elevation: _scrolled ? 0 : 2,
+    shadowColor: AppColors.deepNavy.withValues(alpha: 0.3),
+    clipBehavior: Clip.antiAlias,
+    child: SizedBox.square(dimension: 44, child: child),
+  );
+
+  Future<void> _share(ProductModel product) => SharePlus.instance.share(
+    ShareParams(
+      text:
+          '${product.title}\n'
+          '${product.type == ListingType.donate ? 'ส่งต่อฟรี' : formatBaht(product.price)}\n'
+          '${product.locationLabel}\n'
+          'ดูประกาศนี้ได้ในแอป Dolp',
+    ),
+  );
+
+  String _sellerName(ProductModel product) =>
+      _appState.sellerDisplayName(product.sellerId, product.sellerName);
+
+  Widget _details(ProductModel product) {
+    final distance =
+        widget.nearbyDistanceKm ??
+        distanceKm(_appState.currentLocation, product.publicLocation);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: double.infinity,
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            children: [
+              Text(
+                product.type == ListingType.donate
+                    ? 'ส่งต่อฟรี'
+                    : formatBaht(product.price),
+                style: const TextStyle(
+                  fontSize: AppFont.figure,
+                  height: 1.3,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              Text(
+                product.condition,
+                style: const TextStyle(fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          product.title,
+          style: const TextStyle(
+            fontSize: AppFont.heading,
+            height: 1.35,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            const Icon(
+              Icons.place_outlined,
+              size: 20,
+              color: AppColors.oceanBlue,
+            ),
+            const SizedBox(width: 5),
+            Expanded(
+              child: Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: formatDistanceShort(distance),
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    TextSpan(
+                      text: '  ${product.locationLabel}',
+                      style: const TextStyle(color: AppColors.graySecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _seller(product),
+        if (product.type == ListingType.trade &&
+            product.tradeFor.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          NoticeBox(
+            icon: Icons.swap_horiz_rounded,
+            text: 'อยากแลกกับ ${product.tradeFor}',
+            color: AppColors.listingExchange,
+            background: AppColors.listingExchangePale,
           ),
         ],
-      ),
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        if (product.description.trim().isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Text(product.description, style: const TextStyle(height: 1.6)),
+        ],
+        const SizedBox(height: 24),
+        const SectionHeading('นัดรับ'),
+        const SizedBox(height: 6),
+        const Row(
           children: [
-            // Product Hero Image
-            Stack(
-              children: [
-                AspectRatio(
-                  aspectRatio: 1.2,
-                  child: PageView.builder(
-                    itemCount: product.productImages.isEmpty
-                        ? 1
-                        : product.productImages.length,
-                    itemBuilder: (context, index) =>
-                        ProductImage.forProduct(product, index: index),
+            Icon(Icons.shield_outlined, size: 20),
+            SizedBox(width: 8),
+            Expanded(child: Text('ดูของก่อนจ่ายเงินทุกครั้ง')),
+          ],
+        ),
+        const SizedBox(height: 12),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.large),
+          child: PublicLocationPreview(publicLocation: product.publicLocation),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          product.pickupType.label,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const Text(
+          'แผนที่แสดงจุดโดยประมาณ ที่อยู่จริงตกลงและแชร์กันในแชท',
+          style: TextStyle(
+            fontSize: AppFont.small,
+            color: AppColors.graySecondary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _seller(ProductModel product) {
+    final seller = _appState.userById(product.sellerId);
+    final name = _sellerName(product);
+    final isShop = seller?.isShop ?? false;
+    final reviews = seller?.reviewCount ?? product.sellerReviewCount;
+    final rating = seller?.rating ?? product.sellerRating;
+    return Material(
+      color: AppColors.grayBg,
+      borderRadius: BorderRadius.circular(AppRadius.large),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.large),
+        onTap: () => _open(
+          isShop
+              ? ShopProfileScreen(shopUserId: product.sellerId)
+              : PublicUserProfileScreen(userId: product.sellerId),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              CircleAvatar(
+                radius: 21,
+                backgroundColor: AppColors.aquaPale,
+                foregroundImage: seller == null
+                    ? null
+                    : avatarImage(seller.avatarUrl),
+                onForegroundImageError: seller == null ? null : (_, _) {},
+                child: Text(
+                  name.isNotEmpty ? name[0] : '?',
+                  style: const TextStyle(
+                    fontSize: AppFont.strong,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.oceanBlue,
                   ),
                 ),
-                Positioned(
-                  top: 16,
-                  left: 16,
-                  child: ListingTypeBadge(
-                    label: product.type.label,
-                    isTrade: product.type == ListingType.trade,
-                    isDonate: product.type == ListingType.donate,
-                  ),
-                ),
-              ],
-            ),
-
-            // Main Info Container
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Price and Type
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
-                    children: [
-                      if (product.type == ListingType.donate)
-                        const Text(
-                          'ส่งต่อฟรี (Free)',
-                          style: TextStyle(
-                            fontSize: 26,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.listingDonate,
-                          ),
-                        )
-                      else if (product.type == ListingType.trade)
-                        Text(
-                          '฿${product.price.toStringAsFixed(0)} (รับแลก)',
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.listingExchange,
-                          ),
-                        )
-                      else
-                        Text(
-                          '฿${product.price.toStringAsFixed(0)}',
-                          style: const TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.oceanBlue,
-                          ),
-                        ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.grayBg,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: AppColors.grayLine),
-                        ),
-                        child: Text(
-                          product.condition,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.deepNavy,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-
-                  // Title
-                  Text(
-                    product.title,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.deepNavy,
-                      height: 1.3,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // No payment or transaction guarantees are implied.
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.warningPale,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.warning),
-                    ),
-                    child: const Row(
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
                       children: [
-                        Icon(
-                          Icons.shield_rounded,
-                          color: AppColors.warning,
-                          size: 28,
+                        Text(
+                          name,
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'ซื้อขายอย่างระมัดระวัง',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: AppColors.deepNavy,
-                                ),
-                              ),
-                              SizedBox(height: 2),
-                              Text(
-                                'ตกลงรายละเอียดและตรวจสอบสินค้าก่อนชำระเงิน',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.deepNavy,
-                                ),
-                              ),
-                            ],
+                        if (seller?.phoneVerified ?? false)
+                          const Icon(
+                            Icons.check_circle_rounded,
+                            size: 17,
+                            color: AppColors.success,
+                            semanticLabel: 'ยืนยันเบอร์โทรแล้ว',
                           ),
-                        ),
+                        if (isShop) const ShopBadge(),
                       ],
                     ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Trade wishlist info if trade
-                  if (product.type == ListingType.trade &&
-                      product.tradeFor.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.listingExchangePale,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.listingExchange),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    if (reviews == 0)
+                      const Text(
+                        'ยังไม่มีรีวิว',
+                        style: TextStyle(
+                          fontSize: AppFont.small,
+                          color: AppColors.graySecondary,
+                        ),
+                      )
+                    else
+                      Row(
                         children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.swap_horiz_rounded,
-                                color: AppColors.listingExchange,
-                                size: 18,
-                              ),
-                              SizedBox(width: 6),
-                              Text(
-                                'สิ่งที่ต้องการแลกเปลี่ยน:',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.listingExchange,
-                                ),
-                              ),
-                            ],
+                          const Icon(
+                            Icons.star_rounded,
+                            size: 17,
+                            color: AppColors.warning,
                           ),
-                          const SizedBox(height: 4),
+                          const SizedBox(width: 3),
                           Text(
-                            product.tradeFor,
+                            rating.toStringAsFixed(1),
                             style: const TextStyle(
-                              fontSize: 13,
-                              color: AppColors.deepNavy,
+                              fontSize: AppFont.small,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Flexible(
+                            child: Text(
+                              ' จาก $reviews รีวิว',
+                              style: const TextStyle(
+                                fontSize: AppFont.small,
+                                color: AppColors.graySecondary,
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(height: 20),
-                  ],
-
-                  // Seller Info Card
-                  const Text(
-                    'ข้อมูลผู้ขาย',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.deepNavy,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.grayBg,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.grayLine),
-                    ),
-                    child: Row(
-                      children: [
-                        CircleAvatar(
-                          radius: 24,
-                          backgroundColor: AppColors.aquaPale,
-                          child: Text(
-                            sellerName.isNotEmpty ? sellerName[0] : 'U',
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.oceanBlue,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  InkWell(
-                                    onTap: () => Navigator.push(
-                                      context,
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => isShopSeller
-                                            ? ShopProfileScreen(
-                                                shopUserId: product.sellerId,
-                                              )
-                                            : PublicUserProfileScreen(
-                                                userId: product.sellerId,
-                                              ),
-                                      ),
-                                    ),
-                                    child: Text(
-                                      sellerName,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                        color: AppColors.deepNavy,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  if (isShopSeller) ...[
-                                    const ShopBadge(),
-                                    const SizedBox(width: 4),
-                                  ],
-                                  const Icon(
-                                    Icons.check_circle_rounded,
-                                    size: 14,
-                                    color: AppColors.success,
-                                  ),
-                                ],
-                              ),
-                              Text(
-                                product.sellerAreaLabel,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.graySecondary,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.aquaPale,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.star_rounded,
-                                          size: 12,
-                                          color: AppColors.warning,
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Text(
-                                          '${product.sellerRating.toStringAsFixed(1)} (${product.sellerReviewCount} รีวิว)',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: AppColors.deepNavy,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.near_me_outlined,
-                        color: AppColors.oceanBlue,
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        formatDistance(productDistance),
-                        style: const TextStyle(
-                          color: AppColors.deepNavy,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  const Text(
-                    'ตำแหน่งสินค้าโดยประมาณ',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.deepNavy,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    product.locationLabel,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: AppColors.graySecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: PublicLocationPreview(
-                      publicLocation: product.publicLocation,
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'รูปแบบการนัดรับ',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.deepNavy,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.grayLine),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: AppColors.aquaPale,
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.location_on_rounded,
-                            color: AppColors.oceanBlue,
-                            size: 22,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                product.pickupType.label,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
-                                  color: AppColors.deepNavy,
-                                ),
-                              ),
-                              const Text(
-                                'ตำแหน่งในแผนที่เป็นจุดประมาณ ที่อยู่จริงต้องตกลงและแชร์ในแชท',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.graySecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-
-                  // Description
-                  const Text(
-                    'รายละเอียดเพิ่มเติม',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.deepNavy,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    product.description,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: AppColors.deepNavy,
-                      height: 1.5,
-                    ),
-                  ),
-                  const SizedBox(height: 100), // Spacing for bottom bar
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      // Bottom Action Bar
-      bottomSheet: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.deepNavy.withValues(alpha: 0.08),
-              blurRadius: 10,
-              offset: const Offset(0, -3),
-            ),
-          ],
-        ),
-        child: SafeArea(
-          child: Row(
-            children: [
-              // Chat with Seller Button
-              if (appState.currentUser.id != product.sellerId) ...[
-                OutlinedButton(
-                  onPressed: () {
-                    if (!appState.isLoggedIn) {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => const LoginScreen(),
-                        ),
-                      );
-                      return;
-                    }
-                    final conversation = appState.openConversationForProduct(
-                      product.id,
-                    );
-                    if (conversation == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('ไม่สามารถเริ่มบทสนทนานี้ได้'),
-                        ),
-                      );
-                      return;
-                    }
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) =>
-                            ChatRoomScreen(conversation: conversation),
-                      ),
-                    );
-                  },
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    side: const BorderSide(color: AppColors.oceanBlue),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: const Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.chat_bubble_outline_rounded,
-                        size: 20,
-                        color: AppColors.oceanBlue,
-                      ),
-                      Text(
-                        'แชทกับผู้ขาย',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.oceanBlue,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-              ],
-
-              // Add to cart button
-              OutlinedButton(
-                onPressed: () {
-                  final error = appState.addToCart(product);
-                  if (error != null) {
-                    ScaffoldMessenger.of(
-                      context,
-                    ).showSnackBar(SnackBar(content: Text(error)));
-                    return;
-                  }
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('เพิ่ม "${product.title}" ลงตะกร้าแล้ว'),
-                    ),
-                  );
-                },
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  side: const BorderSide(color: AppColors.grayLine),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.add_shopping_cart_rounded,
-                      size: 20,
-                      color: AppColors.deepNavy,
-                    ),
-                    Text(
-                      'ใส่ตะกร้า',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.deepNavy,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-
-              // Local handoff flow; payment remains between the users.
-              Expanded(
-                child: SizedBox(
-                  height: 48,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      final error = appState.addToCart(product);
-                      if (error != null) {
-                        ScaffoldMessenger.of(
-                          context,
-                        ).showSnackBar(SnackBar(content: Text(error)));
-                        return;
-                      }
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => const CartScreen(),
-                        ),
-                      );
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: product.type == ListingType.donate
-                          ? AppColors.listingDonate
-                          : AppColors.oceanBlue,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    child: Text(
-                      product.type == ListingType.donate
-                          ? 'ขอนัดรับฟรี'
-                          : product.type == ListingType.trade
-                          ? 'ขอนัดแลกเปลี่ยน'
-                          : 'ขอนัดซื้อ',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.graySecondary,
               ),
             ],
           ),
@@ -679,4 +466,145 @@ class ProductDetailScreen extends StatelessWidget {
       ),
     );
   }
+
+  /// Why this cannot be ordered now, or null when it can.
+  String? _blockedReason(ProductModel product) {
+    if (product.status == ListingStatus.reserved) return 'มีคนนัดซื้อแล้ว';
+    if (product.status == ListingStatus.sold) return 'ขายไปแล้ว';
+    if (product.status == ListingStatus.hidden) return 'ประกาศนี้ถูกซ่อนอยู่';
+    if (!_appState.isShopClosedByOwner(product.sellerId)) return null;
+    final shop = _appState.userById(product.sellerId)!.shop!;
+    final detail = shopStatus(shop, toThaiTime(DateTime.now())).detail;
+    return 'ร้านปิดชั่วคราว${shop.closure?.reopensOn == null ? '' : ' $detail'} '
+        'ทักแชทถามไว้ก่อนได้';
+  }
+
+  Widget _footer(ProductModel product) {
+    if (product.sellerId == _appState.currentUser.id) {
+      return BottomActionBar(
+        child: FilledButton(
+          onPressed: () => _open(const MyListingsScreen()),
+          child: const Text('จัดการประกาศของฉัน'),
+        ),
+      );
+    }
+    final blocked = _blockedReason(product);
+    return BottomActionBar(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (blocked != null) ...[
+            Text(
+              blocked,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontWeight: FontWeight.w600,
+                color: AppColors.warning,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _smallAction(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: 'แชท',
+                  onPressed: () => _chat(product),
+                ),
+                const SizedBox(width: 8),
+                _smallAction(
+                  icon: Icons.add_shopping_cart_rounded,
+                  label: 'ใส่ตะกร้า',
+                  onPressed: blocked == null
+                      ? () {
+                          if (_addToCart(product)) {
+                            flyToCart(
+                              context,
+                              _photoKey,
+                              _cartKey,
+                              ProductImage.forProduct(product, index: _photo),
+                            );
+                            _say('ใส่ตะกร้าแล้ว');
+                          }
+                        }
+                      : null,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                    ),
+                    onPressed: blocked == null
+                        ? () {
+                            if (_addToCart(product)) _open(const CartScreen());
+                          }
+                        : null,
+                    child: Text(switch (product.type) {
+                      ListingType.donate => 'ขอนัดรับฟรี',
+                      ListingType.trade => 'ขอนัดแลกเปลี่ยน',
+                      ListingType.sell => 'ขอนัดซื้อ',
+                    }, textAlign: TextAlign.center),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _smallAction({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+  }) => FilledButton(
+    style: FilledButton.styleFrom(
+      backgroundColor: AppColors.aquaPale,
+      foregroundColor: AppColors.oceanBlueDark,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+      minimumSize: const Size(60, 52),
+    ),
+    onPressed: onPressed,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          icon,
+          key: icon == Icons.add_shopping_cart_rounded ? _cartKey : null,
+          size: 21,
+        ),
+        Text(label, style: const TextStyle(fontSize: AppFont.tiny)),
+      ],
+    ),
+  );
+
+  bool _addToCart(ProductModel product) {
+    final error = _appState.addToCart(product);
+    if (error != null) _say(error);
+    return error == null;
+  }
+
+  void _chat(ProductModel product) {
+    if (!_appState.isLoggedIn) {
+      _open(const LoginScreen());
+      return;
+    }
+    final conversation = _appState.openConversationForProduct(product.id);
+    if (conversation == null) {
+      _say('ไม่สามารถเริ่มบทสนทนานี้ได้');
+      return;
+    }
+    _open(ChatRoomScreen(conversation: conversation));
+  }
+
+  void _say(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+
+  void _open(Widget screen) =>
+      Navigator.push<void>(context, MaterialPageRoute(builder: (_) => screen));
 }

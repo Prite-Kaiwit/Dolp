@@ -121,7 +121,7 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: AppFont.small,
                               color: AppColors.deepNavy,
                               fontWeight: FontWeight.w500,
                             ),
@@ -187,14 +187,16 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: AppColors.aquaPale,
-                                  borderRadius: BorderRadius.circular(20),
+                                  borderRadius: BorderRadius.circular(
+                                    AppRadius.large,
+                                  ),
                                 ),
                                 child: Text(
                                   item['badge']!,
                                   style: TextStyle(
                                     color: AppColors.deepNavy,
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 12,
+                                    fontSize: AppFont.tiny,
                                   ),
                                 ),
                               ),
@@ -206,7 +208,7 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                               item['title']!,
                               textAlign: TextAlign.center,
                               style: const TextStyle(
-                                fontSize: 24,
+                                fontSize: AppFont.title,
                                 fontWeight: FontWeight.bold,
                                 color: AppColors.deepNavy,
                               ),
@@ -218,7 +220,7 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                               item['subtitle']!,
                               textAlign: TextAlign.center,
                               style: const TextStyle(
-                                fontSize: 15,
+                                fontSize: AppFont.strong,
                                 fontWeight: FontWeight.w600,
                                 color: AppColors.oceanBlue,
                               ),
@@ -232,7 +234,7 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                               maxLines: isShort ? 3 : null,
                               overflow: isShort ? TextOverflow.ellipsis : null,
                               style: const TextStyle(
-                                fontSize: 15,
+                                fontSize: AppFont.strong,
                                 color: AppColors.graySecondary,
                                 height: 1.5,
                               ),
@@ -260,7 +262,7 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                     color: _currentPage == index
                         ? AppColors.oceanBlue
                         : AppColors.grayLine,
-                    borderRadius: BorderRadius.circular(4),
+                    borderRadius: BorderRadius.circular(AppRadius.small),
                   ),
                 ),
               ),
@@ -287,13 +289,13 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppColors.oceanBlue,
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(AppRadius.medium),
                         ),
                       ),
                       child: const Text(
                         'เริ่มต้นใช้งาน / สมัครสมาชิก',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: AppFont.strong,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -318,14 +320,14 @@ class _SplashOnboardingScreenState extends State<SplashOnboardingScreen> {
                           width: 1.5,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
+                          borderRadius: BorderRadius.circular(AppRadius.medium),
                         ),
                       ),
                       child: const Text(
-                        'เข้าสู่ระบบ (Login)',
+                        'เข้าสู่ระบบ',
                         style: TextStyle(
                           color: AppColors.oceanBlue,
-                          fontSize: 15,
+                          fontSize: AppFont.strong,
                           fontWeight: FontWeight.bold,
                         ),
                       ),

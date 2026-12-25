@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import '../../utils/avatar_image.dart';
 import '../../theme/app_theme.dart';
 import '../../state/app_state.dart';
+import '../../widgets/app_parts.dart';
+import '../../widgets/delete_chat_dialog.dart';
 import 'chat_room_screen.dart';
+import '../../utils/thai_format.dart';
 
 class ChatListScreen extends StatelessWidget {
   const ChatListScreen({super.key});
@@ -12,221 +15,158 @@ class ChatListScreen extends StatelessWidget {
     final appState = AppState();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('ข้อความแชท')),
+      appBar: AppBar(title: const Text('แชท')),
       body: ListenableBuilder(
         listenable: appState,
         builder: (context, _) {
           final conversations = appState.conversationsForCurrentUser;
           if (conversations.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(20),
-                    decoration: const BoxDecoration(
-                      color: AppColors.aquaPale,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 48,
-                      color: AppColors.aquaPale,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'ยังไม่มีการสนทนา',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.deepNavy,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  const Text(
-                    'กดปุ่ม "แชท" จากหน้ารายละเอียดสินค้าเพื่อสอบถามผู้ขาย',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: AppColors.graySecondary,
-                    ),
-                  ),
-                ],
-              ),
+            return const EmptyNote(
+              icon: Icons.chat_bubble_outline_rounded,
+              title: 'ยังไม่มีการสนทนา',
+              detail: 'กดแชทในหน้าสินค้าเพื่อถามผู้ขาย',
             );
           }
 
           return ListView.separated(
             itemCount: conversations.length,
-            separatorBuilder: (_, _) => const Divider(height: 1, indent: 76),
+            separatorBuilder: (_, _) => const Divider(height: 1, indent: 84),
             itemBuilder: (context, index) {
               final conv = conversations[index];
               final peer = appState.conversationPeer(conv);
+              final name = peer?.displayName ?? conv.peerName;
               final unread = appState.unreadCountFor(
                 conv,
                 appState.currentUser.id,
               );
-              return ListTile(
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
+              return Dismissible(
+                key: ValueKey(conv.id),
+                direction: DismissDirection.endToStart,
+                background: Container(
+                  color: AppColors.error,
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.white,
+                    semanticLabel: 'ลบ',
+                  ),
                 ),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => ChatRoomScreen(conversation: conv),
-                    ),
-                  );
+                // Deleting takes the chat off the list by itself.
+                confirmDismiss: (_) async {
+                  await confirmDeleteChat(context, conv);
+                  return false;
                 },
-                leading: Stack(
-                  children: [
-                    CircleAvatar(
-                      radius: 26,
-                      foregroundImage: avatarImage(
-                        peer?.avatarUrl ?? conv.peerAvatar,
+                child: ListTile(
+                  onLongPress: () => confirmDeleteChat(context, conv),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 6,
+                  ),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatRoomScreen(conversation: conv),
                       ),
-                      onForegroundImageError: (_, _) {},
-                      child: Text(
-                        (peer?.displayName ?? conv.peerName).isNotEmpty
-                            ? (peer?.displayName ?? conv.peerName)[0]
-                            : 'U',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
+                    );
+                  },
+                  leading: CircleAvatar(
+                    radius: 26,
+                    backgroundColor: AppColors.aquaPale,
+                    foregroundImage: avatarImage(
+                      peer?.avatarUrl ?? conv.peerAvatar,
                     ),
-                    // Product mini badge
-                    Positioned(
-                      bottom: 0,
-                      right: 0,
-                      child: Container(
-                        width: 18,
-                        height: 18,
-                        decoration: BoxDecoration(
-                          color: AppColors.oceanBlue,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                        ),
-                        child: const Icon(
-                          Icons.shopping_bag,
-                          size: 10,
-                          color: AppColors.oceanBlue,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                title: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        peer?.displayName ?? conv.peerName,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Text(
-                      _formatTime(conv.lastMessageTime),
+                    onForegroundImageError: (_, _) {},
+                    child: Text(
+                      name.isNotEmpty ? name[0] : '?',
                       style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.graySecondary,
+                        fontSize: AppFont.heading,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.oceanBlue,
                       ),
                     ),
-                  ],
-                ),
-                subtitle: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.aquaPale,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            conv.isShopInquiry
-                                ? 'สอบถามร้านค้า'
-                                : conv.productTitle,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              color: AppColors.deepNavy,
-                              fontWeight: FontWeight.bold,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        if (!conv.isShopInquiry)
-                          Text(
-                            '฿${conv.productPrice.toStringAsFixed(0)}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.deepNavy,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      conv.lastMessage,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: unread > 0
-                            ? AppColors.deepNavy
-                            : AppColors.graySecondary,
-                        fontWeight: unread > 0
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                      ),
-                    ),
-                  ],
-                ),
-                trailing: unread > 0
-                    ? Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: const BoxDecoration(
-                          color: AppColors.aquaPale,
-                          shape: BoxShape.circle,
-                        ),
+                  ),
+                  title: Row(
+                    children: [
+                      Expanded(
                         child: Text(
-                          '$unread',
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: AppColors.deepNavy,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
+                            fontSize: AppFont.strong,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      )
-                    : null,
+                      ),
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 110),
+                        child: Text(
+                          formatThaiAgo(conv.lastMessageTime),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppFont.small,
+                            color: unread > 0
+                                ? AppColors.oceanBlueDark
+                                : AppColors.graySecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              conv.lastMessage,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: AppFont.body,
+                                color: unread > 0
+                                    ? AppColors.deepNavy
+                                    : AppColors.graySecondary,
+                                fontWeight: unread > 0
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                              ),
+                            ),
+                          ),
+                          if (unread > 0) ...[
+                            const SizedBox(width: 8),
+                            Badge(
+                              backgroundColor: AppColors.oceanBlue,
+                              label: Text('$unread'),
+                            ),
+                          ],
+                        ],
+                      ),
+                      Text(
+                        conv.isShopInquiry
+                            ? 'สอบถามร้านค้า'
+                            : '${conv.productTitle}  '
+                                  '${conv.productPrice == 0 ? 'ฟรี' : formatBaht(conv.productPrice)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: AppFont.small,
+                          color: AppColors.graySecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               );
             },
           );
         },
       ),
     );
-  }
-
-  String _formatTime(DateTime time) {
-    final diff = DateTime.now().difference(time);
-    if (diff.inMinutes < 60) {
-      return '${diff.inMinutes} น.';
-    } else if (diff.inHours < 24) {
-      return '${diff.inHours} ชม.';
-    } else {
-      return '${diff.inDays} วัน';
-    }
   }
 }

@@ -6,17 +6,25 @@ import '../../models/nearby_product.dart';
 import '../../models/product.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/thai_time.dart';
 import '../../widgets/custom_search_bar.dart';
 import '../../widgets/product_card.dart';
 import '../../widgets/shop_result_card.dart';
 import '../profile/shop_profile_screen.dart';
-import 'product_detail_screen.dart';
+import '../../utils/thai_format.dart';
 
 class SearchFilterScreen extends StatefulWidget {
   /// Source of "now" for shop opening status; defaults to [DateTime.now].
   final DateTime Function()? clock;
 
-  const SearchFilterScreen({super.key, this.clock});
+  /// Starts on the shops tab, showing only shops that are open now.
+  final bool startWithOpenShops;
+
+  const SearchFilterScreen({
+    super.key,
+    this.clock,
+    this.startWithOpenShops = false,
+  });
 
   @override
   State<SearchFilterScreen> createState() => _SearchFilterScreenState();
@@ -26,7 +34,7 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
   static const _all = 'ทั้งหมด';
   static const _fullPriceRange = RangeValues(0, 1000000);
   static const _categories = [_all, ...kListingCategories];
-  static const _types = [_all, 'ขาย', 'แลกเปลี่ยน', 'บริจาค/ฟรี'];
+  static const _types = [_all, 'ขาย', 'แลกเปลี่ยน', 'ส่งต่อฟรี'];
 
   final TextEditingController _searchController = TextEditingController();
   String _selectedCategory = _all;
@@ -34,8 +42,8 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
   double _radiusKm = kDefaultRadiusKm;
   RangeValues _priceRange = _fullPriceRange;
   SortBy _sortBy = SortBy.nearest;
-  bool _shopsMode = false;
-  bool _openNowOnly = false;
+  late bool _shopsMode = widget.startWithOpenShops;
+  late bool _openNowOnly = widget.startWithOpenShops;
   SellerKind _sellerKind = SellerKind.all;
 
   @override
@@ -47,9 +55,35 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = AppState();
+    return ListenableBuilder(
+      listenable: appState,
+      builder: (context, _) => _buildScreen(appState),
+    );
+  }
+
+  Widget _buildScreen(AppState appState) {
+    final products = appState.productsNearby(
+      radiusKm: _radiusKm,
+      category: _categoryFilter,
+      type: _listingTypeFor(_selectedType),
+      minPrice: _priceRange.start > 0 ? _priceRange.start : null,
+      maxPrice: _priceRange.end < _fullPriceRange.end ? _priceRange.end : null,
+      query: _searchController.text,
+      sortBy: _sortBy,
+      sellerKind: _sellerKind,
+    );
+    final allShops = appState.shopsNearby(
+      radiusKm: _radiusKm,
+      query: _query.isEmpty ? null : _query,
+      category: _categoryFilter,
+      now: (widget.clock ?? DateTime.now)(),
+    );
+    final shops = _openNowOnly
+        ? allShops.where((shop) => shop.isOpenNow).toList()
+        : allShops;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('ค้นหาและกรองสินค้า')),
+      appBar: AppBar(title: const Text('ค้นหา')),
       body: SafeArea(
         child: Column(
           children: [
@@ -58,182 +92,32 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
               child: CustomSearchBar(
                 controller: _searchController,
                 onChanged: (_) => setState(() {}),
-                onFilterTap: _openFilterModal,
+                onClear: _searchController.text.isEmpty
+                    ? null
+                    : () => setState(_searchController.clear),
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: SegmentedButton<bool>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: false, label: Text('สินค้า')),
-                  ButtonSegment(value: true, label: Text('ร้านค้า')),
-                ],
-                selected: {_shopsMode},
-                onSelectionChanged: (value) =>
-                    setState(() => _shopsMode = value.first),
-              ),
+              child: _buildTabs(products.length, shops.length),
             ),
-            SizedBox(
-              height: 38,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                children: _categories.map((category) {
-                  final selected = _selectedCategory == category;
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(category),
-                      selected: selected,
-                      selectedColor: AppColors.aquaPale,
-                      backgroundColor: AppColors.grayBg,
-                      labelStyle: TextStyle(
-                        color: AppColors.deepNavy,
-                        fontSize: 12,
-                      ),
-                      showCheckmark: false,
-                      onSelected: (_) =>
-                          setState(() => _selectedCategory = category),
-                    ),
-                  );
-                }).toList(),
+            if (_shopsMode)
+              Align(alignment: Alignment.centerLeft, child: _buildShopFilters())
+            else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _buildProductFilters(),
               ),
-            ),
+            if (!_shopsMode) _buildActiveFilters(),
             const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: [
-                  if (_shopsMode)
-                    Row(
-                      children: [
-                        FilterChip(
-                          label: const Text('เปิดอยู่ตอนนี้'),
-                          selected: _openNowOnly,
-                          selectedColor: AppColors.aquaPale,
-                          backgroundColor: AppColors.grayBg,
-                          labelStyle: const TextStyle(
-                            color: AppColors.deepNavy,
-                            fontSize: 12,
-                          ),
-                          showCheckmark: false,
-                          onSelected: (value) =>
-                              setState(() => _openNowOnly = value),
-                        ),
-                        const Spacer(),
-                        TextButton.icon(
-                          onPressed: _openFilterModal,
-                          icon: const Icon(Icons.tune_rounded, size: 18),
-                          label: const Text('ตัวกรอง'),
-                        ),
-                      ],
-                    )
-                  else ...[
-                    _buildSellerKindChips(),
-                    Row(
-                      children: [
-                        const Text(
-                          'เรียงตาม',
-                          style: TextStyle(
-                            color: AppColors.graySecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        DropdownButton<SortBy>(
-                          value: _sortBy,
-                          isDense: true,
-                          underline: const SizedBox.shrink(),
-                          items: const [
-                            DropdownMenuItem(
-                              value: SortBy.nearest,
-                              child: Text('ใกล้สุด'),
-                            ),
-                            DropdownMenuItem(
-                              value: SortBy.newest,
-                              child: Text('ใหม่สุด'),
-                            ),
-                            DropdownMenuItem(
-                              value: SortBy.priceAsc,
-                              child: Text('ราคาต่ำ-สูง'),
-                            ),
-                            DropdownMenuItem(
-                              value: SortBy.priceDesc,
-                              child: Text('ราคาสูง-ต่ำ'),
-                            ),
-                          ],
-                          onChanged: (value) {
-                            if (value != null) setState(() => _sortBy = value);
-                          },
-                        ),
-                        const Spacer(),
-                        TextButton.icon(
-                          onPressed: _openFilterModal,
-                          icon: const Icon(Icons.tune_rounded, size: 18),
-                          label: const Text('ตัวกรอง'),
-                        ),
-                      ],
-                    ),
-                  ],
-                  _buildActiveFilters(),
-                ],
-              ),
-            ),
-            const Divider(height: 16),
             Expanded(
-              child: ListenableBuilder(
-                listenable: appState,
-                builder: (context, _) {
-                  if (_shopsMode) return _buildShopResults(appState);
-                  final results = appState.productsNearby(
-                    radiusKm: _radiusKm,
-                    category: _selectedCategory == _all
-                        ? null
-                        : _selectedCategory,
-                    type: _listingTypeFor(_selectedType),
-                    minPrice: _priceRange.start > 0 ? _priceRange.start : null,
-                    maxPrice: _priceRange.end < _fullPriceRange.end
-                        ? _priceRange.end
-                        : null,
-                    query: _searchController.text,
-                    sortBy: _sortBy,
-                    sellerKind: _sellerKind,
-                  );
-
-                  if (results.isEmpty) return _buildEmptyState();
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: GridView.builder(
-                      itemCount: results.length,
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: productCardGridAspectRatio(
-                          MediaQuery.textScalerOf(context),
-                        ),
-                      ),
-                      itemBuilder: (context, index) {
-                        final nearby = results[index];
-                        return ProductCard(
-                          nearbyProduct: nearby,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => ProductDetailScreen(
-                                product: nearby.product,
-                                nearbyDistanceKm: nearby.distanceKm,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  );
-                },
-              ),
+              child: _shopsMode
+                  ? _buildShopResults(
+                      appState,
+                      shops,
+                      hiddenClosed: allShops.length - shops.length,
+                    )
+                  : _buildProductResults(products),
             ),
           ],
         ),
@@ -241,78 +125,217 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
     );
   }
 
-  Widget _buildSellerKindChips() {
-    const options = [
-      (SellerKind.all, 'ทั้งหมด'),
-      (SellerKind.shops, 'เฉพาะร้านค้า'),
-      (SellerKind.people, 'เฉพาะบุคคล'),
-    ];
-    return SizedBox(
-      height: 40,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          for (final (kind, label) in options)
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: FilterChip(
-                label: Text(label),
-                selected: _sellerKind == kind,
-                selectedColor: AppColors.aquaPale,
-                labelStyle: const TextStyle(
-                  color: AppColors.deepNavy,
-                  fontSize: 12,
+  String get _query => _searchController.text.trim();
+
+  String? get _categoryFilter =>
+      _selectedCategory == _all ? null : _selectedCategory;
+
+  Widget _buildProductResults(List<NearbyProduct> results) {
+    if (results.isEmpty) return _buildEmptyState();
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+      itemCount: productRowCount(results.length),
+      itemBuilder: (_, index) => ProductRow(products: results, index: index),
+    );
+  }
+
+  Widget _buildTabs(int productCount, int shopCount) {
+    Widget tab({required bool shops, required String label}) {
+      final selected = _shopsMode == shops;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: selected,
+          child: GestureDetector(
+            key: ValueKey(shops ? 'search-tab-shops' : 'search-tab-products'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => setState(() => _shopsMode = shops),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 160),
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              decoration: BoxDecoration(
+                color: selected ? AppColors.white : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppRadius.medium),
+                boxShadow: [
+                  if (selected)
+                    BoxShadow(
+                      color: AppColors.deepNavy.withValues(alpha: 0.12),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                ],
+              ),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppFont.strong,
+                  fontWeight: selected ? FontWeight.bold : FontWeight.w600,
+                  color: selected
+                      ? AppColors.deepNavy
+                      : AppColors.graySecondary,
                 ),
-                showCheckmark: false,
-                onSelected: (_) => setState(() => _sellerKind = kind),
               ),
             ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.grayBg,
+        borderRadius: BorderRadius.circular(AppRadius.medium),
+      ),
+      child: Row(
+        children: [
+          tab(shops: false, label: 'สินค้า $productCount'),
+          tab(shops: true, label: 'ร้านค้า $shopCount'),
         ],
       ),
     );
   }
 
-  Widget _buildShopResults(AppState appState) {
-    final query = _searchController.text.trim();
-    final shops = appState.shopsNearby(
-      radiusKm: _radiusKm,
-      query: query.isEmpty ? null : query,
-      category: _selectedCategory == _all ? null : _selectedCategory,
-      openNowOnly: _openNowOnly,
-      now: (widget.clock ?? DateTime.now)(),
-    );
-    if (shops.isEmpty) return _buildEmptyState(shops: true);
-    return ListView.separated(
+  Widget _buildShopFilters() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: shops.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      child: Row(
+        children: [
+          FilterChip(
+            label: const Text('เปิดอยู่ตอนนี้'),
+            selected: _openNowOnly,
+            onSelected: (value) => setState(() => _openNowOnly = value),
+          ),
+          const SizedBox(width: 8),
+          _categoryMenu(),
+          const SizedBox(width: 8),
+          _FilterMenu<double>(
+            label: '${_radiusKm.toInt()} กม.',
+            options: [
+              for (final radius in kRadiusOptionsKm)
+                (radius, '${radius.toInt()} กม.'),
+            ],
+            onSelected: (value) => setState(() => _radiusKm = value),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static const _sortLabels = {
+    SortBy.nearest: 'ใกล้สุด',
+    SortBy.newest: 'ใหม่สุด',
+    SortBy.priceAsc: 'ราคาต่ำไปสูง',
+    SortBy.priceDesc: 'ราคาสูงไปต่ำ',
+  };
+
+  static const _sellerLabels = {
+    SellerKind.all: 'ผู้ขายทุกแบบ',
+    SellerKind.shops: 'เฉพาะร้านค้า',
+    SellerKind.people: 'เฉพาะบุคคล',
+  };
+
+  Widget _buildProductFilters() => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: 18),
+    child: Row(
+      children: [
+        ActionChip(
+          avatar: const Icon(Icons.tune_rounded, color: AppColors.oceanBlue),
+          label: const Text('ตัวกรอง'),
+          onPressed: _openFilterModal,
+        ),
+        const SizedBox(width: 8),
+        _FilterMenu<SortBy>(
+          label: _sortLabels[_sortBy]!,
+          options: [
+            for (final entry in _sortLabels.entries) (entry.key, entry.value),
+          ],
+          onSelected: (value) => setState(() => _sortBy = value),
+        ),
+        const SizedBox(width: 8),
+        _categoryMenu(),
+        const SizedBox(width: 8),
+        _FilterMenu<SellerKind>(
+          label: _sellerLabels[_sellerKind]!,
+          active: _sellerKind != SellerKind.all,
+          options: [
+            for (final entry in _sellerLabels.entries) (entry.key, entry.value),
+          ],
+          onSelected: (value) => setState(() => _sellerKind = value),
+        ),
+      ],
+    ),
+  );
+
+  Widget _categoryMenu() => _FilterMenu<String>(
+    label: _selectedCategory == _all ? 'ทุกหมวด' : _selectedCategory,
+    active: _selectedCategory != _all,
+    options: [
+      for (final category in _categories)
+        (category, category == _all ? 'ทุกหมวด' : category),
+    ],
+    onSelected: (value) => setState(() => _selectedCategory = value),
+  );
+
+  Widget _buildShopResults(
+    AppState appState,
+    List<NearbyShop> shops, {
+    required int hiddenClosed,
+  }) {
+    if (shops.isEmpty && hiddenClosed == 0) {
+      return _buildEmptyState(shops: true);
+    }
+    final thaiTime = toThaiTime((widget.clock ?? DateTime.now)());
+    final draft = _query.isEmpty ? null : 'สวัสดีครับ มี $_query ไหมครับ';
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+      itemCount: shops.length + (hiddenClosed > 0 ? 1 : 0),
+      separatorBuilder: (_, _) => const Divider(height: 40),
       itemBuilder: (context, index) {
+        if (index == shops.length) {
+          return _buildHiddenClosed(hiddenClosed, noneOpen: shops.isEmpty);
+        }
         final nearby = shops[index];
         return ShopResultCard(
           nearbyShop: nearby,
-          hasQuery: query.isNotEmpty,
+          thaiTime: thaiTime,
+          query: _query,
           onTap: () => Navigator.push<void>(
             context,
             MaterialPageRoute<void>(
               builder: (_) => ShopProfileScreen(
                 shopUserId: nearby.shop.id,
                 clock: widget.clock,
-                inquiryDraft: query.isEmpty
-                    ? null
-                    : 'สวัสดีครับ มี $query ไหมครับ',
+                inquiryDraft: draft,
               ),
             ),
           ),
-          onAsk: () => startShopInquiry(
-            context,
-            appState,
-            nearby.shop.id,
-            draft: query.isEmpty ? null : 'สวัสดีครับ มี $query ไหมครับ',
-          ),
+          onAsk: () =>
+              startShopInquiry(context, appState, nearby.shop.id, draft: draft),
         );
       },
     );
   }
+
+  Widget _buildHiddenClosed(int count, {required bool noneOpen}) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          noneOpen
+              ? 'ตอนนี้ไม่มีร้านเปิด ซ่อนร้านที่ปิดอยู่ $count ร้าน'
+              : 'ซ่อนร้านที่ปิดอยู่ $count ร้าน',
+          style: const TextStyle(color: AppColors.graySecondary),
+        ),
+      ),
+      TextButton(
+        onPressed: () => setState(() => _openNowOnly = false),
+        child: const Text('แสดง'),
+      ),
+    ],
+  );
 
   Widget _buildActiveFilters() {
     final filters = <Widget>[];
@@ -324,15 +347,7 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
         ),
       );
     }
-    if (_selectedCategory != _all) {
-      filters.add(
-        _buildActiveBadge(
-          _selectedCategory,
-          () => setState(() => _selectedCategory = _all),
-        ),
-      );
-    }
-    if (!_shopsMode && _selectedType != _all) {
+    if (_selectedType != _all) {
       filters.add(
         _buildActiveBadge(
           'ประเภท: $_selectedType',
@@ -340,18 +355,21 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
         ),
       );
     }
-    if (!_shopsMode && _priceRange != _fullPriceRange) {
+    if (_priceRange != _fullPriceRange) {
       filters.add(
         _buildActiveBadge(
-          '฿${_priceRange.start.round()}–฿${_priceRange.end.round()}',
+          '${formatBaht(_priceRange.start.roundToDouble())}–${formatBaht(_priceRange.end.roundToDouble())}',
           () => setState(() => _priceRange = _fullPriceRange),
         ),
       );
     }
     if (filters.isEmpty) return const SizedBox.shrink();
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Wrap(spacing: 6, runSpacing: 4, children: filters),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Wrap(spacing: 6, runSpacing: 4, children: filters),
+      ),
     );
   }
 
@@ -360,7 +378,7 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
       label: Text(
         label,
         style: const TextStyle(
-          fontSize: 11,
+          fontSize: AppFont.tiny,
           color: AppColors.deepNavy,
           fontWeight: FontWeight.w600,
         ),
@@ -391,7 +409,7 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
                   ? 'ไม่พบร้านค้าตามเงื่อนไขที่ค้นหา'
                   : 'ไม่พบสินค้าตามเงื่อนไขที่ค้นหา',
               style: const TextStyle(
-                fontSize: 16,
+                fontSize: AppFont.strong,
                 fontWeight: FontWeight.bold,
                 color: AppColors.deepNavy,
               ),
@@ -400,7 +418,10 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
             const Text(
               'ลองปรับคำค้นหาหรือเปลี่ยนตัวกรองดูนะครับ',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.graySecondary),
+              style: TextStyle(
+                fontSize: AppFont.small,
+                color: AppColors.graySecondary,
+              ),
             ),
             const SizedBox(height: 16),
             ElevatedButton(
@@ -418,7 +439,9 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.sheet),
+        ),
       ),
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setModalState) => SizedBox(
@@ -432,7 +455,7 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
                   const Text(
                     'ตัวกรองสินค้า',
                     style: TextStyle(
-                      fontSize: 18,
+                      fontSize: AppFont.heading,
                       fontWeight: FontWeight.bold,
                       color: AppColors.deepNavy,
                     ),
@@ -446,7 +469,10 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
               const SizedBox(height: 12),
               const Text(
                 'รัศมีค้นหา',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: AppFont.body,
+                ),
               ),
               Slider(
                 value: _radiusKm,
@@ -464,57 +490,53 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
                 '${_radiusKm.toInt()} กม.',
                 style: const TextStyle(color: AppColors.graySecondary),
               ),
-              if (!_shopsMode) ...[
-                const SizedBox(height: 16),
-                const Text(
-                  'ประเภทธุรกรรม',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+              const SizedBox(height: 16),
+              const Text(
+                'ประเภทประกาศ',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: AppFont.body,
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: _types.map((type) {
-                    final selected = _selectedType == type;
-                    return ChoiceChip(
-                      label: Text(type),
-                      selected: selected,
-                      selectedColor: AppColors.aquaPale,
-                      labelStyle: TextStyle(
-                        color: AppColors.deepNavy,
-                        fontSize: 12,
-                      ),
-                      onSelected: (_) {
-                        setModalState(() => _selectedType = type);
-                        setState(() {});
-                      },
-                    );
-                  }).toList(),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: _types.map((type) {
+                  final selected = _selectedType == type;
+                  return ChoiceChip(
+                    label: Text(type),
+                    selected: selected,
+                    onSelected: (_) {
+                      setModalState(() => _selectedType = type);
+                      setState(() {});
+                    },
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 20),
+              Text(
+                'ช่วงราคา (${formatBaht(_priceRange.start.roundToDouble())} - ${formatBaht(_priceRange.end.roundToDouble())})',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: AppFont.body,
                 ),
-                const SizedBox(height: 20),
-                Text(
-                  'ช่วงราคา (฿${_priceRange.start.round()} - ฿${_priceRange.end.round()})',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                  ),
+              ),
+              RangeSlider(
+                values: _priceRange,
+                min: _fullPriceRange.start,
+                max: _fullPriceRange.end,
+                divisions: 100,
+                activeColor: AppColors.aqua,
+                inactiveColor: AppColors.grayLine,
+                labels: RangeLabels(
+                  formatBaht(_priceRange.start.roundToDouble()),
+                  formatBaht(_priceRange.end.roundToDouble()),
                 ),
-                RangeSlider(
-                  values: _priceRange,
-                  min: _fullPriceRange.start,
-                  max: _fullPriceRange.end,
-                  divisions: 100,
-                  activeColor: AppColors.aqua,
-                  inactiveColor: AppColors.grayLine,
-                  labels: RangeLabels(
-                    '฿${_priceRange.start.round()}',
-                    '฿${_priceRange.end.round()}',
-                  ),
-                  onChanged: (values) {
-                    setModalState(() => _priceRange = values);
-                    setState(() {});
-                  },
-                ),
-              ],
+                onChanged: (values) {
+                  setModalState(() => _priceRange = values);
+                  setState(() {});
+                },
+              ),
               const SizedBox(height: 20),
               OutlinedButton(
                 onPressed: () {
@@ -557,10 +579,58 @@ class _SearchFilterScreenState extends State<SearchFilterScreen> {
         return ListingType.sell;
       case 'แลกเปลี่ยน':
         return ListingType.trade;
-      case 'บริจาค/ฟรี':
+      case 'ส่งต่อฟรี':
         return ListingType.donate;
       default:
         return null;
     }
+  }
+}
+
+/// A chip that opens a short menu of choices.
+class _FilterMenu<T> extends StatelessWidget {
+  final String label;
+  final List<(T, String)> options;
+  final ValueChanged<T> onSelected;
+
+  /// Something other than "everything" is picked.
+  final bool active;
+
+  const _FilterMenu({
+    required this.label,
+    required this.options,
+    required this.onSelected,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? AppColors.white : AppColors.deepNavy;
+    return PopupMenuButton<T>(
+      tooltip: '',
+      onSelected: onSelected,
+      itemBuilder: (_) => [
+        for (final (value, text) in options)
+          PopupMenuItem(value: value, child: Text(text)),
+      ],
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        decoration: BoxDecoration(
+          color: active ? AppColors.deepNavy : AppColors.grayBg,
+          borderRadius: BorderRadius.circular(AppRadius.large),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(fontWeight: FontWeight.w500, color: color),
+            ),
+            const SizedBox(width: 3),
+            Icon(Icons.expand_more_rounded, size: 18, color: color),
+          ],
+        ),
+      ),
+    );
   }
 }

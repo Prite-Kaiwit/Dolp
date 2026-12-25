@@ -24,14 +24,21 @@ extension AppStateTrustSafety on AppState {
     return AdminQueryResult.success(List.unmodifiable(result));
   }
 
-  String _blockedPairKey(String firstUserId, String secondUserId) {
-    final ids = [firstUserId, secondUserId]..sort();
-    return '${ids[0]}|${ids[1]}';
-  }
+  /// A block belongs to the member who made it, so only they can undo it.
+  String _blockKey(String blockerId, String blockedId) =>
+      '$blockerId|$blockedId';
 
+  /// Whether either of the two has blocked the other.
   bool areUsersBlocked(String firstUserId, String secondUserId) =>
-      _blockedUserPairs.contains(_blockedPairKey(firstUserId, secondUserId));
+      _blockedUserPairs.contains(_blockKey(firstUserId, secondUserId)) ||
+      _blockedUserPairs.contains(_blockKey(secondUserId, firstUserId));
 
+  /// Whether the signed-in member blocked [userId] themselves.
+  bool hasBlocked(String userId) =>
+      isLoggedIn &&
+      _blockedUserPairs.contains(_blockKey(currentUser.id, userId));
+
+  /// Whether contact with [userId] is blocked, by either side.
   bool isBlocked(String userId) =>
       isLoggedIn && areUsersBlocked(currentUser.id, userId);
 
@@ -52,24 +59,23 @@ extension AppStateTrustSafety on AppState {
     if (!isLoggedIn) return 'เข้าสู่ระบบก่อนบล็อกผู้ใช้';
     if (userId == currentUser.id) return 'ไม่สามารถบล็อกตัวเองได้';
     if (userById(userId) == null) return 'ไม่พบผู้ใช้นี้';
-    _blockedUserPairs.add(_blockedPairKey(currentUser.id, userId));
+    _blockedUserPairs.add(_blockKey(currentUser.id, userId));
     notifyListeners();
     return null;
   }
 
+  /// Undoes the signed-in member's own block. One made by [userId] stays.
   String? unblockUser(String userId) {
     final sessionError = _expireSuspendedSession();
     if (sessionError != null) return sessionError;
     if (!isLoggedIn) return 'เข้าสู่ระบบก่อนปลดบล็อกผู้ใช้';
-    _blockedUserPairs.remove(_blockedPairKey(currentUser.id, userId));
+    _blockedUserPairs.remove(_blockKey(currentUser.id, userId));
     notifyListeners();
     return null;
   }
 
   List<UserModel> blockedUsersForCurrentUser() {
-    if (!isLoggedIn) return const [];
-    final ids = _blockedUserIdsFor(currentUser.id);
-    return users.where((user) => ids.contains(user.id)).toList();
+    return users.where((user) => hasBlocked(user.id)).toList();
   }
 
   String? suspendUser(String userId, String reason) {

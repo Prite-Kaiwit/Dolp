@@ -3,11 +3,13 @@ import 'package:flutter/material.dart';
 import '../../models/notification.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_parts.dart';
 import '../chat/chat_room_screen.dart';
 import '../home/product_detail_screen.dart';
 import '../order/order_status_screen.dart';
 import 'my_reports_screen.dart';
 import 'area_alert_settings_screen.dart';
+import '../../utils/thai_format.dart';
 
 class NotificationsScreen extends StatelessWidget {
   const NotificationsScreen({super.key});
@@ -40,28 +42,16 @@ class NotificationsScreen extends StatelessWidget {
         builder: (context, _) {
           final notifications = appState.notificationsForCurrentUser();
           if (notifications.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.notifications_none_rounded,
-                    size: 56,
-                    color: AppColors.graySecondary,
-                  ),
-                  SizedBox(height: 12),
-                  Text(
-                    'ยังไม่มีการแจ้งเตือน',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                ],
-              ),
+            return const EmptyNote(
+              icon: Icons.notifications_none_rounded,
+              title: 'ยังไม่มีการแจ้งเตือน',
+              detail: 'แชท นัดรับ และคำสั่งซื้อใหม่จะแจ้งที่นี่',
             );
           }
           return ListView.separated(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.only(bottom: 24),
             itemCount: notifications.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const Divider(height: 1, indent: 74),
             itemBuilder: (context, index) {
               final notification = notifications[index];
               final (icon, color) = _styleFor(notification.type);
@@ -71,10 +61,7 @@ class NotificationsScreen extends StatelessWidget {
                 background: Container(
                   alignment: Alignment.centerRight,
                   padding: const EdgeInsets.only(right: 20),
-                  decoration: BoxDecoration(
-                    color: AppColors.error,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                  color: AppColors.error,
                   child: const Icon(
                     Icons.delete_outline,
                     color: AppColors.white,
@@ -82,37 +69,59 @@ class NotificationsScreen extends StatelessWidget {
                 ),
                 onDismissed: (_) =>
                     appState.deleteNotification(notification.id),
-                child: Card(
-                  color: notification.isRead
-                      ? AppColors.white
-                      : AppColors.aquaPale.withValues(alpha: 0.3),
-                  child: ListTile(
-                    onTap: () async {
-                      appState.markNotificationRead(notification.id);
-                      await _openReference(context, appState, notification);
-                    },
-                    leading: CircleAvatar(
-                      backgroundColor: AppColors.aquaPale,
-                      child: Icon(icon, color: color),
-                    ),
-                    title: Text(
-                      notification.title,
-                      style: TextStyle(
-                        fontWeight: notification.isRead
-                            ? FontWeight.w600
-                            : FontWeight.bold,
-                        color: AppColors.deepNavy,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 6,
+                  ),
+                  onTap: () async {
+                    appState.markNotificationRead(notification.id);
+                    await _openReference(context, appState, notification);
+                  },
+                  leading: CircleAvatar(
+                    backgroundColor: AppColors.grayBg,
+                    child: Icon(icon, size: 21, color: color),
+                  ),
+                  title: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          notification.title,
+                          style: TextStyle(
+                            fontWeight: notification.isRead
+                                ? FontWeight.w500
+                                : FontWeight.bold,
+                          ),
+                        ),
                       ),
-                    ),
-                    subtitle: Text(
-                      '${notification.body}\n${_formatTime(notification.createdAt)}',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.graySecondary,
-                        height: 1.4,
+                      const SizedBox(width: 8),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 110),
+                        child: Text(
+                          formatThaiAgo(notification.createdAt),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: AppFont.small,
+                            color: AppColors.graySecondary,
+                          ),
+                        ),
                       ),
-                    ),
-                    isThreeLine: true,
+                      if (!notification.isRead) ...[
+                        const SizedBox(width: 7),
+                        Semantics(
+                          label: 'ยังไม่อ่าน',
+                          child: const CircleAvatar(
+                            radius: 4,
+                            backgroundColor: AppColors.oceanBlue,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  subtitle: Text(
+                    notification.body,
+                    style: const TextStyle(color: AppColors.graySecondary),
                   ),
                 ),
               );
@@ -196,13 +205,5 @@ class NotificationsScreen extends StatelessWidget {
       default:
         return;
     }
-  }
-
-  String _formatTime(DateTime time) {
-    final elapsed = DateTime.now().difference(time);
-    if (elapsed.inMinutes < 1) return 'เมื่อสักครู่';
-    if (elapsed.inHours < 1) return '${elapsed.inMinutes} นาทีที่แล้ว';
-    if (elapsed.inDays < 1) return '${elapsed.inHours} ชั่วโมงที่แล้ว';
-    return '${elapsed.inDays} วันที่แล้ว';
   }
 }

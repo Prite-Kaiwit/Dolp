@@ -129,15 +129,48 @@ void main() {
     },
   );
 
+  testWidgets('a new form shows no errors, only what is still needed', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: CreateListingScreen()));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('กรุณา'), findsNothing);
+    expect(
+      find.text(
+        'ยังขาด รูปสินค้า ชื่อสินค้า ราคา หมวดหมู่ ตำแหน่งสินค้า',
+        skipOffstage: false,
+      ),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('listing-title')),
+      'โต๊ะทำงาน',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'ยังขาด รูปสินค้า ราคา หมวดหมู่ ตำแหน่งสินค้า',
+        skipOffstage: false,
+      ),
+      findsOneWidget,
+    );
+
+    // Clearing something already filled in is worth pointing out.
+    await tester.enterText(find.byKey(const ValueKey('listing-title')), '');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('กรุณา'), findsOneWidget);
+  });
+
   testWidgets('donate hides price and exchange requires a trade description', (
     tester,
   ) async {
     await tester.pumpWidget(const MaterialApp(home: CreateListingScreen()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('บริจาค'));
+    await tester.tap(find.text('ส่งต่อฟรี'));
     await tester.pumpAndSettle();
-    expect(find.text('ฟรี · ไม่มีค่าใช้จ่าย'), findsOneWidget);
+    expect(find.text('ผู้รับไม่ต้องจ่ายเงิน'), findsOneWidget);
     expect(find.byKey(const ValueKey('listing-price')), findsNothing);
 
     await tester.tap(find.text('แลกเปลี่ยน'));

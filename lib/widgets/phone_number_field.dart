@@ -20,7 +20,7 @@ class PhoneNumberField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final radius = BorderRadius.circular(14);
+    final radius = BorderRadius.circular(AppRadius.medium);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -28,7 +28,7 @@ class PhoneNumberField extends StatelessWidget {
           'เบอร์โทรศัพท์',
           style: TextStyle(
             fontWeight: FontWeight.w600,
-            fontSize: 14,
+            fontSize: AppFont.body,
             color: AppColors.deepNavy,
           ),
         ),
@@ -42,7 +42,7 @@ class PhoneNumberField extends StatelessWidget {
           onChanged: onChanged,
           onSubmitted: onSubmitted,
           style: const TextStyle(
-            fontSize: 16,
+            fontSize: AppFont.strong,
             fontWeight: FontWeight.w500,
             letterSpacing: 0.5,
             color: AppColors.deepNavy,
@@ -82,7 +82,10 @@ class PhoneNumberField extends StatelessWidget {
           const SizedBox(height: 8),
           const Text(
             'เราจะส่งรหัส OTP 6 หลักทาง SMS เพื่อยืนยันตัวตน',
-            style: TextStyle(color: AppColors.graySecondary, fontSize: 12),
+            style: TextStyle(
+              color: AppColors.graySecondary,
+              fontSize: AppFont.tiny,
+            ),
           ),
         ],
       ],
