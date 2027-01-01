@@ -101,7 +101,7 @@ extension AppStateNotifications on AppState {
     String? refId,
     String? aggregateKey,
   }) {
-    // TODO: replace this in-memory delivery with FCM when the backend exists.
+    // The push function listens for changes to these inbox records.
     if (userId == currentUser.id || userId.startsWith('guest_')) return;
     if (aggregateKey != null) {
       final existingIndex = notifications.indexWhere(

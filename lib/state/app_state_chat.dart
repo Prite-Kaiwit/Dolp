@@ -115,13 +115,16 @@ extension AppStateChat on AppState {
       : conversation.unreadByUser[userId] ??
             (conversation.buyerId == userId ? conversation.unreadCount : 0);
 
-  List<ChatConversation> get conversationsForCurrentUser => isLoggedIn
-      ? conversations
-            .where(
-              (chat) => _isConversationParticipant(chat) && !_isEmptied(chat),
-            )
-            .toList()
-      : const [];
+  List<ChatConversation> get conversationsForCurrentUser {
+    if (!isLoggedIn) return const [];
+    return conversations
+        .where((chat) => _isConversationParticipant(chat) && !_isEmptied(chat))
+        .toList()
+      ..sort((a, b) {
+        final byTime = b.lastMessageTime.compareTo(a.lastMessageTime);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
+  }
 
   /// Deleted by this member, with nothing written since.
   bool _isEmptied(ChatConversation conversation) =>

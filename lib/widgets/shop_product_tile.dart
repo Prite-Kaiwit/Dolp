@@ -29,6 +29,7 @@ class ShopProductTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final product = nearby.product;
+    final tag = (context, product.id);
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadius.large),
       onTap: () => Navigator.push<void>(
@@ -36,6 +37,7 @@ class ShopProductTile extends StatelessWidget {
         MaterialPageRoute<void>(
           builder: (_) => ProductDetailScreen(
             product: product,
+            heroTag: tag,
             nearbyDistanceKm: nearby.distanceKm,
           ),
         ),
@@ -50,7 +52,11 @@ class ShopProductTile extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  ProductImage.forProduct(product),
+                  LikeablePhoto(
+                    productId: product.id,
+                    heroTag: tag,
+                    child: ProductImage.forProduct(product),
+                  ),
                   Positioned(
                     top: 4,
                     right: 4,

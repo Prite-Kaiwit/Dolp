@@ -14,11 +14,13 @@ import 'product_image.dart';
 class ProductCard extends StatelessWidget {
   final NearbyProduct nearbyProduct;
   final VoidCallback onTap;
+  final Object? heroTag;
 
   const ProductCard({
     super.key,
     required this.nearbyProduct,
     required this.onTap,
+    this.heroTag,
   });
 
   ProductModel get product => nearbyProduct.product;
@@ -37,13 +39,43 @@ class ProductCard extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ProductImage.forProduct(product),
+                LikeablePhoto(
+                  productId: product.id,
+                  heroTag: heroTag,
+                  child: ProductImage.forProduct(product),
+                ),
                 Positioned(
                   top: 4,
                   right: 4,
                   child: LikeButton(product.id, key: ValueKey(product.id)),
                 ),
                 // Selling is the usual case and needs no tag.
+                if (product.status != ListingStatus.active)
+                  Positioned(
+                    bottom: 6,
+                    left: 6,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: AppColors.deepNavy,
+                        borderRadius: BorderRadius.circular(AppRadius.small),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        child: Text(
+                          product.status == ListingStatus.sold
+                              ? 'ขายแล้ว'
+                              : 'ติดจอง',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: AppFont.tiny,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 if (product.type != ListingType.sell)
                   Positioned(
                     top: 8,
@@ -125,13 +157,16 @@ class ProductRow extends StatelessWidget {
   Widget _card(BuildContext context, int position) {
     if (position >= products.length) return const SizedBox.shrink();
     final nearby = products[position];
+    final tag = (context, nearby.product.id);
     return ProductCard(
+      heroTag: tag,
       nearbyProduct: nearby,
       onTap: () => Navigator.push<void>(
         context,
         MaterialPageRoute<void>(
           builder: (_) => ProductDetailScreen(
             product: nearby.product,
+            heroTag: tag,
             nearbyDistanceKm: nearby.distanceKm,
           ),
         ),

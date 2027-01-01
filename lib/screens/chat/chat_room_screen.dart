@@ -9,6 +9,7 @@ import '../../models/meetup_agreement.dart';
 import '../../models/product.dart';
 import '../../screens/review_safety/report_screen.dart';
 import '../../state/app_state.dart';
+import '../../state/social.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/distance.dart';
 import '../../utils/meetup_sharing.dart';
@@ -36,7 +37,68 @@ class ChatRoomScreen extends StatefulWidget {
   State<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
 
-class _ChatRoomScreenState extends State<ChatRoomScreen> {
+class _ChatRoomScreenState extends State<ChatRoomScreen>
+    with WidgetsBindingObserver {
+  ChatActivity? _activity;
+  bool _resumed = true;
+  bool _visible = false;
+  late final String _viewer;
+
+  void _connect() {
+    _activity?.removeListener(_refreshActivity);
+    _activity?.dispose();
+    _activity = null;
+    final c = widget.conversation;
+    final peer = c.buyerId == _viewer ? c.sellerId : c.buyerId;
+    if (AppState().currentUser.id == _viewer &&
+        !AppState().areUsersBlocked(_viewer, peer)) {
+      _activity = Social.instance.openRoom(c.id, _viewer, peer)
+        ?..addListener(_refreshActivity);
+    }
+  }
+
+  void _refreshActivity() {
+    if (mounted) setState(() {});
+  }
+
+  void _readVisible() {
+    if (!mounted ||
+        !_resumed ||
+        !_visible ||
+        !_scrollController.hasClients ||
+        _scrollController.position.extentAfter > 20) {
+      return;
+    }
+    final app = AppState();
+    if (app.currentUser.id != _viewer) return;
+    final c = app.conversations
+        .where((c) => c.id == widget.conversation.id)
+        .firstOrNull;
+    if (c == null || app.areUsersBlocked(c.buyerId, c.sellerId)) return;
+    final incoming = app
+        .visibleMessagesOf(c)
+        .where(
+          (m) =>
+              m.senderId != _viewer &&
+              m.type != ChatMessageType.system &&
+              m.type != ChatMessageType.unsent &&
+              (m.recipientId == null || m.recipientId == _viewer),
+        )
+        .lastOrNull;
+    if (incoming != null) _activity?.markRead(incoming.id);
+    if (app.unreadCountFor(c, _viewer) > 0) app.markConversationRead(c.id);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _resumed = state == AppLifecycleState.resumed;
+    if (!_resumed) {
+      _activity?.typing(false);
+    } else {
+      _readVisible();
+    }
+  }
+
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final ImagePicker _imagePicker = ImagePicker();
@@ -49,6 +111,11 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   void initState() {
     super.initState();
+    _viewer = AppState().currentUser.id;
+    WidgetsBinding.instance.addObserver(this);
+    Social.instance.addListener(_connect);
+    _connect();
+    _scrollController.addListener(_readVisible);
     final draft = widget.initialDraft;
     if (draft != null) _textController.text = draft;
     _textController.addListener(_onTextChanged);
@@ -57,12 +124,18 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       AppState().ensureConversationSafetyMessage(widget.conversation.id);
-      AppState().markConversationRead(widget.conversation.id);
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+      _readVisible();
     });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    Social.instance.removeListener(_connect);
+    _activity?.dispose();
     _textController
       ..removeListener(_onTextChanged)
       ..dispose();
@@ -84,6 +157,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
       _showMessage(error);
       return;
     }
+    _activity?.typing(false);
     if (messageText == null) _textController.clear();
     _scrollToBottom();
   }
@@ -138,6 +212,8 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = AppState();
+    _visible = ModalRoute.isCurrentOf(context) ?? true;
+    if (!_visible) _activity?.typing(false);
     return ListenableBuilder(
       listenable: appState,
       builder: (context, _) {
@@ -167,6 +243,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
         final blocked = appState.isBlocked(peerUserId);
         final messages = appState.visibleMessagesOf(conversation);
         final me = appState.currentUser;
+        final showStatus =
+            !appState.areUsersBlocked(me.id, peerUserId) && me.id == _viewer;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _readVisible());
         // A shop answers with its own messages; a buyer asks about the goods.
         final shortcuts = me.id == conversation.sellerId
             ? (me.isShop ? me.quickReplies : const <String>[])
@@ -214,7 +293,15 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                             ],
                           ],
                         ),
-                        if (conversation.isShopInquiry)
+                        if (showStatus && (_activity?.peerTyping ?? false))
+                          const Text(
+                            'กำลังพิมพ์…',
+                            style: TextStyle(
+                              fontSize: AppFont.tiny,
+                              color: AppColors.oceanBlueDark,
+                            ),
+                          )
+                        else if (conversation.isShopInquiry)
                           const Text(
                             'สอบถามร้านค้า',
                             style: TextStyle(
@@ -298,11 +385,32 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
                       final message = messages[index];
-                      final bubble = _buildMessageBubble(
+                      Widget bubble = _buildMessageBubble(
                         message,
                         peerName,
                         peerAvatar,
                       );
+                      if (showStatus &&
+                          message.senderId == me.id &&
+                          message.type != ChatMessageType.unsent &&
+                          message.id == _activity?.readId) {
+                        bubble = Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            bubble,
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                'อ่านแล้ว',
+                                style: TextStyle(
+                                  color: AppColors.oceanBlueDark,
+                                  fontSize: AppFont.tiny,
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      }
                       if (message.id != _sentId ||
                           MediaQuery.disableAnimationsOf(context)) {
                         return bubble;
@@ -528,6 +636,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           Expanded(
             child: TextField(
               controller: _textController,
+              onChanged: (text) => _activity?.typing(
+                _visible && _resumed && text.trim().isNotEmpty,
+              ),
               minLines: 1,
               maxLines: 4,
               maxLength: kMaxChatMessageLength,

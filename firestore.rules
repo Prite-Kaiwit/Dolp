@@ -44,10 +44,20 @@ service cloud.firestore {
         && localPhone.replace('^0', '+66') == request.auth.token.phone_number;
     }
 
-    // True when the signed-in phone owns dolp account [userId].
+    // True when the signed-in phone owns dolp account [userId] and that
+    // account is not suspended. A suspended member keeps reading their own
+    // records but can no longer list, chat, order, review or report.
     function actsAs(userId) {
-      return hasPhone() && userId is string && get(
-        /databases/$(database)/documents/users/$(userId)).data.authUid == request.auth.uid;
+      let user = get(/databases/$(database)/documents/users/$(userId)).data;
+      return hasPhone() && userId is string
+        && user.authUid == request.auth.uid
+        && user.get('isSuspended', false) != true;
+    }
+
+    // A block is stored as 'blocker|blocked'. It stops contact both ways.
+    function notBlocked(userA, userB) {
+      return !exists(/databases/$(database)/documents/blockedUserPairs/$(userA + '|' + userB))
+        && !exists(/databases/$(database)/documents/blockedUserPairs/$(userB + '|' + userA));
     }
 
     // Fields each device recomputes from public reviews and deals; older
@@ -100,6 +110,67 @@ service cloud.firestore {
       return isAdmin() || (hasPhone() && isReader());
     }
 
+    // Private likes are keyed by Firebase UID, never by a public profile ID.
+    match /favorites/{uid}/items/{productId} {
+      function ownsFavorites() {
+        return request.auth != null
+          && request.auth.uid == uid
+          && request.auth.token.get('phone_number', null) != null;
+      }
+      allow read, delete: if ownsFavorites();
+      allow create, update: if ownsFavorites()
+        && request.resource.data.keys().hasOnly(['likedAt'])
+        && request.resource.data.likedAt == request.time
+        && exists(/databases/$(database)/documents/products/$(productId));
+    }
+
+    // Dolp social features. No device token, draft or follow list is public.
+    function socialUnblocked(a, b) {
+      return !exists(/databases/$(database)/documents/blockedUserPairs/$(a + '|' + b))
+        && !exists(/databases/$(database)/documents/blockedUserPairs/$(b + '|' + a));
+    }
+
+    match /social/{uid}/followedShops/{shopId} {
+      function validFollow() {
+        let f = request.resource.data;
+        let shop = get(/databases/$(database)/documents/users/$(shopId)).data;
+        return f.keys().hasOnly(['userId','shopId','followedAt'])
+          && f.shopId == shopId && f.userId != shopId && actsAs(f.userId)
+          && shop.accountType == 'shop' && !shop.get('isSuspended',false)
+          && socialUnblocked(f.userId, shopId) && f.followedAt == request.time;
+      }
+      allow read, delete: if hasPhone() && request.auth.uid == uid;
+      allow create, update: if hasPhone() && request.auth.uid == uid && validFollow();
+    }
+
+    match /social/{uid}/devices/{installation} {
+      allow read, delete: if hasPhone() && request.auth.uid == uid;
+      allow create, update: if hasPhone() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['token','updatedAt'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() >= 32
+        && request.resource.data.token.size() <= 4096
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    match /conversations/{chatId}/activity/{profile} {
+      function inRoom() {
+        let c = get(/databases/$(database)/documents/conversations/$(chatId)).data;
+        return hasPhone() && request.auth.uid in c._readers
+          && profile in [c.buyerId,c.sellerId]
+          && (actsAs(c.buyerId) || actsAs(c.sellerId))
+          && socialUnblocked(c.buyerId,c.sellerId);
+      }
+      function validActivity() {
+        let a = request.resource.data;
+        return a.keys().hasOnly(['typingAt','readId'])
+          && (a.get('typingAt',null) == null || a.typingAt == request.time)
+          && a.get('readId','') is string && a.get('readId','').size() <= 256;
+      }
+      allow get: if inRoom();
+      allow create, update: if inRoom() && actsAs(profile) && validActivity();
+    }
+
     match /admins/{phoneNumber} {
       allow read: if hasPhone() && phoneNumber == request.auth.token.phone_number;
       allow write: if false;
@@ -118,8 +189,13 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if signedIn();
       // Registration: the new account belongs to the phone that verified it
-      // (its /phoneAccounts document is written in the same batch).
+      // (its /phoneAccounts document is written in the same batch). A phone
+      // that already has an account cannot register another, so a suspended
+      // member cannot simply start over.
       allow create: if hasPhone()
+        && (!existsAfter(/databases/$(database)/documents/phoneAccounts/$(request.auth.token.phone_number))
+            || getAfter(/databases/$(database)/documents/phoneAccounts/$(request.auth.token.phone_number))
+                 .data.userId == userId)
         && request.resource.data.id == userId
         && request.resource.data.authUid == request.auth.uid
         && noPrivateProfileFields()
@@ -274,13 +350,15 @@ service cloud.firestore {
       let o = request.resource.data;
       return actsAs(o.buyerId)
         && o.buyerId != o.sellerId
+        && notBlocked(o.buyerId, o.sellerId)
         && o.status == 'pending'
         && readersAre(o.buyerId, o.sellerId);
     }
     function orderUpdateAllowed() {
       let before = resource.data;
       let after = request.resource.data;
-      return hasPhone() && isReader()
+      return isReader()
+        && (actsAs(before.buyerId) || actsAs(before.sellerId))
         && readersAre(before.buyerId, before.sellerId)
         && !changedKeys().hasAny(['id', 'buyerId', 'sellerId', 'items', 'productIds',
                                   'totalPrice', 'createdAt'])
@@ -304,10 +382,14 @@ service cloud.firestore {
     // those two. Messages are only ever added at the end, apart from the
     // one-time safety tip put first, so neither party can edit or remove
     // what was said. Chats are kept as evidence: only admins delete them.
+    // Once either has blocked the other, all that is left is marking it read
+    // or deleting it for oneself.
     function chatCreateAllowed() {
       let c = request.resource.data;
       return (actsAs(c.buyerId) || actsAs(c.sellerId))
         && c.buyerId != c.sellerId
+        && notBlocked(c.buyerId, c.sellerId)
+        && !('clearedByUser' in c)
         && readersAre(c.buyerId, c.sellerId);
     }
     function messagesKept(before, after) {
@@ -320,13 +402,47 @@ service cloud.firestore {
             && now[0].type == 'system' && now[0].senderId == 'system'
             && !(old.size() > 0 && old[0].type == 'system'));
     }
+    // Messages carry the time as text: 2026-12-23T09:30:00.000Z.
+    function sentRecently(at) {
+      return request.time < timestamp.date(int(at[0:4]), int(at[5:7]), int(at[8:10]))
+        + duration.time(int(at[11:13]), int(at[14:16]), int(at[17:19]), 0)
+        + duration.value(75, 'm');
+    }
+    // A sender takes back one text or picture, named by `unsentIndex`, within
+    // the hour (and 15 minutes, for phones whose clock is off). Only its
+    // content goes; every other message stays, and new ones may follow.
+    function messageUnsent(before, after) {
+      let old = before.get('messages', []);
+      let now = after.get('messages', []);
+      let i = after.get('unsentIndex', -1);
+      return i is int && i >= 0 && i < old.size() && now.size() >= old.size()
+        // Rules cannot take an empty range of a list.
+        && (i == 0 || now[0:i] == old[0:i])
+        && (i + 1 == old.size() || now[(i + 1):old.size()] == old[(i + 1):old.size()])
+        && actsAs(old[i].senderId)
+        && old[i].type in ['text', 'image']
+        && now[i].type == 'unsent' && now[i].text == '' && now[i].get('image', null) == null
+        && now[i].diff(old[i]).affectedKeys().hasOnly(['type', 'text', 'image'])
+        && sentRecently(old[i].timestamp);
+    }
+    // `clearedByUser` counts the messages each party deleted for themselves.
+    // Neither can raise the other's count, which would hide messages from
+    // them; a phone that has not seen it yet may still write without it.
+    function othersCopyKept(before, after) {
+      let other = actsAs(before.buyerId) ? before.sellerId : before.buyerId;
+      return after.get(['clearedByUser', other], 0) <= before.get(['clearedByUser', other], 0);
+    }
     function chatUpdateAllowed() {
       let before = resource.data;
       let after = request.resource.data;
-      return hasPhone() && isReader()
+      return isReader()
+        && (actsAs(before.buyerId) || actsAs(before.sellerId))
         && readersAre(before.buyerId, before.sellerId)
         && !changedKeys().hasAny(['id', 'buyerId', 'sellerId', 'productId'])
-        && messagesKept(before, after);
+        && (changedKeys().hasOnly(['unreadCount', 'unreadByUser', 'clearedByUser', '_readers'])
+            || notBlocked(before.buyerId, before.sellerId))
+        && othersCopyKept(before, after)
+        && (messagesKept(before, after) || messageUnsent(before, after));
     }
 
     match /conversations/{id} {
@@ -346,6 +462,7 @@ service cloud.firestore {
       let chat = getAfter(/databases/$(database)/documents/conversations/$(m.conversationId)).data;
       return actsAs(m.proposerId)
         && m.proposerId != m.responderId
+        && notBlocked(m.proposerId, m.responderId)
         && m.status == 'proposed'
         && m.get('respondedAt', null) == null
         && [m.proposerId, m.responderId].toSet() == [chat.buyerId, chat.sellerId].toSet()
@@ -357,9 +474,12 @@ service cloud.firestore {
     function meetupUpdateAllowed() {
       let before = resource.data;
       let after = request.resource.data;
-      return hasPhone() && isReader()
+      return isReader()
+        && (actsAs(before.proposerId) || actsAs(before.responderId))
         && readersAre(before.proposerId, before.responderId)
         && changedKeys().hasOnly(['status', 'respondedAt', '_readers'])
+        && (after.status == before.status
+            || notBlocked(before.proposerId, before.responderId))
         && (after.status == before.status
             || (before.status == 'proposed' && after.status in ['accepted', 'declined']
                 && actsAs(before.responderId))
@@ -390,11 +510,24 @@ service cloud.firestore {
       allow delete: if privateDelete();
     }
 
+    // Named 'blocker|blocked'. Only the blocker makes or undoes a block, so
+    // the blocked member cannot lift it and nobody can cut off other
+    // people's chats. Both read it: each one's app has to respect it.
+    function ownsBlock(id) {
+      let ids = id.split('[|]');
+      return ids.size() == 2 && ids[0] != ids[1] && actsAs(ids[0]);
+    }
+    function blockAllowed(id) {
+      let ids = id.split('[|]');
+      return ownsBlock(id)
+        && request.resource.data.value == id
+        && readersAre(ids[0], ids[1]);
+    }
+
     match /blockedUserPairs/{id} {
       allow read: if privateRead();
-      allow create: if privateCreate();
-      allow update: if privateUpdate();
-      allow delete: if privateDelete();
+      allow create, update: if isAdmin() || blockAllowed(id);
+      allow delete: if isAdmin() || ownsBlock(id);
     }
 
     match /safetyTipsAcknowledgedBy/{id} {
@@ -419,6 +552,8 @@ service cloud.firestore {
         && n.senderId != n.userId
         && n.get('readAt', null) == null
         && n._readers == [get(/databases/$(database)/documents/users/$(n.userId)).data.authUid]
+        // Someone blocked may still hear about an order already under way.
+        && (n.type == 'orderStatusChanged' || notBlocked(n.senderId, n.userId))
         && ((n.type in ['newMessage', 'meetupProposed', 'meetupResponded']
               && n.refType == 'chat'
               && bothIn(getAfter(/databases/$(database)/documents/conversations/$(n.refId)).data,
@@ -438,10 +573,24 @@ service cloud.firestore {
       allow delete: if privateDelete();
     }
 
-    // The reporter sees their own report; only admins resolve it.
+    // A member reports another in their own name. The reporter sees their
+    // own report; only admins resolve it.
+    function reportAllowed(id) {
+      let r = request.resource.data;
+      return actsAs(r.reporterId)
+        && r.id == id
+        && r.reportedUserId is string && r.reportedUserId != r.reporterId
+        && r.status == 'open'
+        && r.get('adminId', null) == null
+        && r.get('adminNote', null) == null
+        && r.get('resolvedAt', null) == null
+        && r.detail is string && r.detail.size() <= 1000
+        && r._readers == [request.auth.uid];
+    }
+
     match /reports/{id} {
       allow read: if privateRead();
-      allow create: if privateCreate();
+      allow create: if isAdmin() || reportAllowed(id);
       allow update, delete: if isAdmin();
     }
 

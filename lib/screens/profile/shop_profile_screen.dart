@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'following_screen.dart';
 
 import '../../models/nearby_product.dart';
 import '../../models/review.dart';
@@ -135,6 +136,10 @@ class _ShopProfileScreenState extends State<ShopProfileScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _identity(user, shop, status),
+                      if (canAsk && !user.isSuspended) ...[
+                        const SizedBox(height: 12),
+                        FollowShopButton(user),
+                      ],
                       const SizedBox(height: 16),
                       _openingStatus(status),
                       const SizedBox(height: 6),

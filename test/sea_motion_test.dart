@@ -56,7 +56,9 @@ void main() {
     expect(find.byIcon(Icons.sailing), findsNothing);
     expect(find.byType(CustomPaint), findsNWidgets(before));
   });
-  testWidgets('dolphin stops when motion is disabled', (tester) async {
+  testWidgets('startup shows the dolphin jump and respects reduced motion', (
+    tester,
+  ) async {
     Widget loader(bool reduced) => Directionality(
       textDirection: TextDirection.ltr,
       child: MediaQuery(
@@ -65,9 +67,13 @@ void main() {
       ),
     );
     await tester.pumpWidget(loader(false));
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(tester.binding.hasScheduledFrame, isTrue);
+    String asset() =>
+        (tester.widget<Image>(find.byType(Image)).image as AssetImage)
+            .assetName;
+    expect(asset(), 'assets/brand/dolphin_jump.gif');
     await tester.pumpWidget(loader(true));
+    expect(asset(), 'assets/brand/dolphin_still.png');
     await tester.pumpAndSettle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
   });
 }

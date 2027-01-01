@@ -16,6 +16,7 @@ import {
   getDoc,
   getDocs,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -39,7 +40,7 @@ const guest = () => env.authenticatedContext('uid-anon').firestore();
 before(async () => {
   env = await initializeTestEnvironment({
     projectId: 'demo-dolp',
-    firestore: { rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') },
+    firestore: { rules: readFileSync(process.env.DOLP_TEST_RULES || new URL('../firestore.rules', import.meta.url), 'utf8') },
   });
 });
 
@@ -97,6 +98,35 @@ describe('outside the app', () => {
   it('unauthenticated requests are refused', async () => {
     const db = env.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(db, 'products', 'p1')));
+  });
+});
+
+describe('private favorites', () => {
+  const path = 'favorites/' + BUYER.uid + '/items';
+  const favorite = (db) => doc(db, path, 'p1');
+  const data = () => ({ likedAt: serverTimestamp() });
+  it('lets the owner like, list, repeat and unlike a product', async () => {
+    const db = member(BUYER);
+    await assertSucceeds(setDoc(favorite(db), data()));
+    await assertSucceeds(setDoc(favorite(db), data()));
+    await assertSucceeds(getDocs(collection(db, path)));
+    await assertSucceeds(deleteDoc(favorite(db)));
+  });
+  it('keeps likes private even from other members and admins', async () => {
+    await assertSucceeds(setDoc(favorite(member(BUYER)), data()));
+    for (const db of [guest(), member(SELLER), member(ADMIN), env.unauthenticatedContext().firestore()]) {
+      await assertFails(getDoc(favorite(db)));
+      await assertFails(getDocs(collection(db, path)));
+      await assertFails(setDoc(favorite(db), data()));
+      await assertFails(deleteDoc(favorite(db)));
+    }
+    await assertFails(setDoc(doc(guest(), 'favorites/uid-anon/items/p1'), data()));
+  });
+  it('rejects invented products, extra fields and client timestamps', async () => {
+    const db = member(BUYER);
+    await assertFails(setDoc(doc(db, path, 'missing'), data()));
+    await assertFails(setDoc(favorite(db), { ...data(), other: true }));
+    await assertFails(setDoc(favorite(db), { likedAt: 123 }));
   });
 });
 
@@ -628,6 +658,91 @@ describe('chats', () => {
     await assertSucceeds(change(SELLER, { unreadByUser: { [SELLER.id]: 0 } }));
   });
 
+  describe('unsending', () => {
+    const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+    const talk = (minutes = 5) => [
+      msg('tip', 'system', { type: 'system', timestamp: ago(minutes) }),
+      msg('m1', SHOPPER.id, { timestamp: ago(minutes) }),
+      msg('m2', SELLER.id, { timestamp: ago(minutes) }),
+      msg('m3', SHOPPER.id, { type: 'image', image: { storageKey: 'i' }, timestamp: ago(minutes) }),
+      msg('m4', SHOPPER.id, { type: 'meetupProposal', meetupId: 'x', timestamp: ago(minutes) }),
+    ];
+    const start = (messages) => env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'conversations', 'c9'), chat({ messages }));
+    });
+    const gone = (m) => ({ ...m, type: 'unsent', text: '', image: null });
+    const unsend = (list, i, extra = {}) => ({
+      messages: list.map((m, at) => (at === i ? gone(m) : m)), unsentIndex: i, ...extra,
+    });
+
+    it('the sender takes back one text or picture, first to last', async () => {
+      for (const i of [1, 3]) {
+        await start(talk());
+        const list = (await getDoc(doc(member(SHOPPER), 'conversations', 'c9'))).data().messages;
+        await assertFails(change(SELLER, unsend(list, i)));
+        await assertSucceeds(change(SHOPPER, unsend(list, i, { lastMessage: 'x' })));
+      }
+      const latest = talk().slice(0, 2);
+      await start(latest);
+      await assertSucceeds(change(SHOPPER, unsend(latest, 1)));
+      const alone = [msg('m1', SHOPPER.id, { timestamp: ago(1) })];
+      await start(alone);
+      await assertSucceeds(change(SHOPPER, unsend(alone, 0)));
+      // Later messages are added as before.
+      await assertSucceeds(change(SELLER, { messages: [gone(alone[0]), msg('m9', SELLER.id)] }));
+    });
+
+    it('and may write a new message in the same save', async () => {
+      const list = talk();
+      await start(list);
+      const change1 = unsend(list, 1);
+      await assertSucceeds(change(SHOPPER, { ...change1, messages: [...change1.messages, msg('m5', SHOPPER.id)] }));
+    });
+
+    it('not a notice or a meetup, and not after the hour', async () => {
+      const list = talk();
+      await start(list);
+      await assertFails(change(SHOPPER, unsend(list, 0)));
+      await assertFails(change(SHOPPER, unsend(list, 4)));
+      const late = talk(90);
+      await start(late);
+      await assertFails(change(SHOPPER, unsend(late, 1)));
+      const nearly = talk(59);
+      await start(nearly);
+      await assertSucceeds(change(SHOPPER, unsend(nearly, 1)));
+    });
+
+    it('cannot be used to change anything else', async () => {
+      const list = talk();
+      await start(list);
+      const edit = (i, data, index = i) => ({
+        messages: list.map((m, at) => (at === i ? { ...m, ...data } : m)), unsentIndex: index,
+      });
+      await assertFails(change(SHOPPER, edit(1, { text: 'edited' })));
+      await assertFails(change(SHOPPER, edit(1, { type: 'unsent', text: 'edited' })));
+      await assertFails(change(SHOPPER, edit(1, { type: 'unsent', text: '', senderId: SELLER.id })));
+      await assertFails(change(SHOPPER, edit(1, { type: 'unsent', text: '', note: 'x' })));
+      // Another member's message changed along with one's own.
+      const both = unsend(list, 1);
+      await assertFails(change(SHOPPER, { ...both, messages: both.messages.map((m) => (m.id === 'm2' ? gone(m) : m)) }));
+      await assertFails(change(SHOPPER, unsend(list, 1, { unsentIndex: 3 })));
+      await assertFails(change(SHOPPER, { ...both, messages: both.messages.slice(0, 4) }));
+      for (const unsentIndex of [-1, 99, 'a']) {
+        await assertFails(change(SHOPPER, { ...both, unsentIndex }));
+      }
+    });
+
+    it('not once one has blocked the other', async () => {
+      const list = talk();
+      await start(list);
+      const pair = `${SELLER.id}|${SHOPPER.id}`;
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), 'blockedUserPairs', pair), { value: pair });
+      });
+      await assertFails(change(SHOPPER, unsend(list, 1)));
+    });
+  });
+
   it('the safety tip may be put first once', async () => {
     await seed();
     const tip = msg('safety_c9', 'system', { type: 'system' });
@@ -639,6 +754,271 @@ describe('chats', () => {
     await seed();
     await assertFails(change(SHOPPER, { sellerId: STRANGER.id }));
     await assertFails(deleteDoc(doc(member(SHOPPER), 'conversations', 'c9')));
+  });
+
+  it('a party clears a chat for themselves, never for the other', async () => {
+    const cleared = (counts) => ({ clearedByUser: counts });
+    await assertFails(setDoc(doc(member(SHOPPER), 'conversations', 'c10'), chat({ id: 'c10', ...cleared({ [SELLER.id]: 99 }) })));
+    await seed();
+    await assertFails(change(SHOPPER, cleared({ [SELLER.id]: 2 })));
+    await assertSucceeds(change(SHOPPER, cleared({ [SHOPPER.id]: 2 })));
+    await assertFails(change(SELLER, cleared({ [SHOPPER.id]: 3, [SELLER.id]: 2 })));
+    await assertSucceeds(change(SELLER, cleared({ [SHOPPER.id]: 2, [SELLER.id]: 2 })));
+    // A phone that has not seen the other's delete yet can still write.
+    await assertSucceeds(change(SELLER, {
+      ...cleared({}), messages: [...chat().messages, msg('m3', SELLER.id)], lastMessage: 'm3',
+    }));
+  });
+});
+
+// Every chat the app opens starts with this message.
+const chatTip = { id: 'tip', senderId: 'system', text: 'tip', type: 'system' };
+
+describe('suspended accounts', () => {
+  const seed = (write) => env.withSecurityRulesDisabled((ctx) => write(ctx.firestore()));
+  const suspend = (who) => seed((db) => updateDoc(doc(db, 'users', who.id), { isSuspended: true }));
+  const both = [SHOPPER.uid, SELLER.uid];
+
+  it('cannot list, or edit their listings', async () => {
+    const listing = { id: 'p2', sellerId: SELLER.id, title: 'Chair', status: 'active' };
+    await assertSucceeds(setDoc(doc(member(SELLER), 'products', 'p2'), listing));
+    await suspend(SELLER);
+    await assertFails(setDoc(doc(member(SELLER), 'products', 'p3'), { ...listing, id: 'p3' }));
+    await assertFails(updateDoc(doc(member(SELLER), 'products', 'p2'), { title: 'New' }));
+  });
+
+  it('cannot start a chat or write in one, but still read it', async () => {
+    const chat = {
+      id: 'c9', buyerId: SHOPPER.id, sellerId: SELLER.id, productId: 'p1', messages: [chatTip], _readers: both,
+    };
+    await seed((db) => setDoc(doc(db, 'conversations', 'c9'), chat));
+    const db = member(SHOPPER);
+    const first = [chatTip, { id: 'm1', senderId: SHOPPER.id, text: 'hi', type: 'text' }];
+    await assertSucceeds(updateDoc(doc(db, 'conversations', 'c9'), { messages: first }));
+    await suspend(SHOPPER);
+    await assertFails(setDoc(doc(db, 'conversations', 'c10'), { ...chat, id: 'c10' }));
+    await assertFails(updateDoc(doc(db, 'conversations', 'c9'), {
+      messages: [...first, { id: 'm2', senderId: SHOPPER.id, text: 'hi', type: 'text' }],
+    }));
+    await assertSucceeds(getDoc(doc(db, 'conversations', 'c9')));
+  });
+
+  it('cannot order or move an order along; the other party still can', async () => {
+    const order = {
+      id: 'o9', buyerId: SHOPPER.id, sellerId: SELLER.id, status: 'pending', productIds: ['p1'], _readers: both,
+    };
+    await seed((db) => setDoc(doc(db, 'orders', 'o9'), order));
+    await suspend(SHOPPER);
+    await assertFails(setDoc(doc(member(SHOPPER), 'orders', 'o10'), { ...order, id: 'o10' }));
+    await assertFails(updateDoc(doc(member(SHOPPER), 'orders', 'o9'), { status: 'cancelled' }));
+    await assertSucceeds(updateDoc(doc(member(SELLER), 'orders', 'o9'), { status: 'cancelled' }));
+  });
+
+  it('cannot replace a pending meetup', async () => {
+    await seed((db) => setDoc(doc(db, 'meetupAgreements', 'm9'), {
+      id: 'm9', conversationId: 'c9', productId: 'p1', proposerId: SHOPPER.id, responderId: SELLER.id,
+      status: 'proposed', respondedAt: null, _readers: both,
+    }));
+    await suspend(SHOPPER);
+    await assertFails(updateDoc(doc(member(SHOPPER), 'meetupAgreements', 'm9'), { status: 'superseded' }));
+  });
+
+  it('cannot come back by registering another profile on the same phone', async () => {
+    await suspend(SELLER);
+    await assertFails(setDoc(doc(member(SELLER), 'users', 'user_again'), {
+      id: 'user_again', authUid: SELLER.uid, role: 'member', isSuspended: false,
+    }));
+  });
+
+  it('can act again once unsuspended', async () => {
+    await suspend(SELLER);
+    await assertSucceeds(updateDoc(doc(member(ADMIN), 'users', SELLER.id), { isSuspended: false }));
+    await assertSucceeds(updateDoc(doc(member(SELLER), 'products', 'p1'), { title: 'Back' }));
+  });
+});
+
+describe('blocked pairs', () => {
+  const both = [SHOPPER.uid, SELLER.uid];
+  const pair = `${SELLER.id}|${SHOPPER.id}`; // the seller blocked the shopper
+  const reverse = `${SHOPPER.id}|${SELLER.id}`;
+  const block = (extra = {}) => ({ value: pair, _readers: both, ...extra });
+  const seed = (write) => env.withSecurityRulesDisabled((ctx) => write(ctx.firestore()));
+  const chat = (id = 'c9') => ({
+    id, buyerId: SHOPPER.id, sellerId: SELLER.id, productId: 'p1', messages: [chatTip],
+    lastMessage: '', unreadByUser: {}, _readers: both,
+  });
+  const meetup = (id, status = 'proposed') => ({
+    id, conversationId: 'c9', productId: 'p1', proposerId: SHOPPER.id, responderId: SELLER.id,
+    status, respondedAt: null, _readers: both,
+  });
+  const seedBlocked = (id = pair) => seed(async (db) => {
+    await setDoc(doc(db, 'conversations', 'c9'), chat());
+    await setDoc(doc(db, 'meetupAgreements', 'm9'), meetup('m9'));
+    await setDoc(doc(db, 'blockedUserPairs', id), block({ value: id }));
+  });
+
+  it('a member blocks and unblocks for themselves, whichever ID comes first', async () => {
+    for (const [who, id] of [[SELLER, pair], [SHOPPER, reverse]]) {
+      const ref = doc(member(who), 'blockedUserPairs', id);
+      await assertSucceeds(setDoc(ref, block({ value: id })));
+      await assertSucceeds(deleteDoc(ref));
+    }
+  });
+
+  it('the blocked member cannot undo it, or block in the other name', async () => {
+    const ref = doc(member(SHOPPER), 'blockedUserPairs', pair);
+    await assertFails(setDoc(ref, block()));
+    await seedBlocked();
+    await assertSucceeds(getDoc(ref));
+    await assertFails(deleteDoc(ref));
+    await assertFails(updateDoc(ref, { _readers: [SHOPPER.uid] }));
+  });
+
+  it('nobody else can block two members from each other', async () => {
+    await seed((db) => setDoc(doc(db, 'users', STRANGER.id), {
+      id: STRANGER.id, authUid: STRANGER.uid, role: 'member', isSuspended: false,
+    }));
+    const ref = doc(member(STRANGER), 'blockedUserPairs', pair);
+    await assertFails(setDoc(ref, block({ _readers: [STRANGER.uid] })));
+    await assertFails(setDoc(ref, block({ _readers: [...both, STRANGER.uid] })));
+  });
+
+  it('the document names exactly the pair in its ID', async () => {
+    const db = member(SELLER);
+    await assertFails(setDoc(doc(db, 'blockedUserPairs', pair), block({ value: 'user_02|user_x' })));
+    await assertFails(setDoc(doc(db, 'blockedUserPairs', pair), block({ _readers: [SELLER.uid] })));
+    const self = `${SELLER.id}|${SELLER.id}`;
+    await assertFails(setDoc(doc(db, 'blockedUserPairs', self), block({ value: self, _readers: [SELLER.uid] })));
+  });
+
+  it('neither starts a chat, whoever blocked', async () => {
+    for (const id of [pair, reverse]) {
+      await seed(async (db) => {
+        await deleteDoc(doc(db, 'blockedUserPairs', pair));
+        await setDoc(doc(db, 'blockedUserPairs', id), block({ value: id }));
+      });
+      await assertFails(setDoc(doc(member(SHOPPER), 'conversations', 'c10'), chat('c10')));
+      await assertFails(setDoc(doc(member(SELLER), 'conversations', 'c11'), {
+        ...chat('c11'), buyerId: SELLER.id, sellerId: SHOPPER.id,
+      }));
+    }
+  });
+
+  it('neither writes in an open chat, but both can still mark it read', async () => {
+    await seedBlocked();
+    for (const who of [SHOPPER, SELLER]) {
+      const ref = doc(member(who), 'conversations', 'c9');
+      const messages = [chatTip, { id: 'm1', senderId: who.id, text: 'hi', type: 'text' }];
+      await assertFails(updateDoc(ref, { messages }));
+      await assertFails(updateDoc(ref, { lastMessage: 'hi' }));
+      await assertSucceeds(updateDoc(ref, { unreadByUser: { [who.id]: 0 }, unreadCount: 0 }));
+      await assertSucceeds(updateDoc(ref, { [`clearedByUser.${who.id}`]: 1 }));
+    }
+    await assertSucceeds(deleteDoc(doc(member(SELLER), 'blockedUserPairs', pair)));
+    await assertSucceeds(updateDoc(doc(member(SHOPPER), 'conversations', 'c9'), {
+      messages: [chatTip, { id: 'm1', senderId: SHOPPER.id, text: 'hi', type: 'text' }],
+    }));
+  });
+
+  it('no new order, meetup or accepted meetup between them', async () => {
+    await seedBlocked();
+    await assertFails(setDoc(doc(member(SHOPPER), 'orders', 'o9'), {
+      id: 'o9', buyerId: SHOPPER.id, sellerId: SELLER.id, status: 'pending', productIds: ['p1'], _readers: both,
+    }));
+    await assertFails(setDoc(doc(member(SHOPPER), 'meetupAgreements', 'm10'), meetup('m10')));
+    await assertFails(updateDoc(doc(member(SELLER), 'meetupAgreements', 'm9'), { status: 'accepted' }));
+  });
+
+  it('no chat or listing notices; an order they already have still notifies', async () => {
+    await seedBlocked();
+    await seed(async (db) => {
+      await setDoc(doc(db, 'orders', 'o9'), {
+        id: 'o9', buyerId: SHOPPER.id, sellerId: SELLER.id, status: 'pending', _readers: both,
+      });
+      await setDoc(doc(db, 'products', 'p9'), { id: 'p9', sellerId: SHOPPER.id, status: 'active' });
+    });
+    const send = (id, extra) => setDoc(doc(member(SHOPPER), 'notifications', id), {
+      id, userId: SELLER.id, senderId: SHOPPER.id, readAt: null, _readers: [SELLER.uid], ...extra,
+    });
+    await assertFails(send('n10', { type: 'newMessage', refType: 'chat', refId: 'c9' }));
+    await assertFails(send('n11', { type: 'newListingNearby', refType: 'product', refId: 'p9' }));
+    await assertSucceeds(send('n12', { type: 'orderStatusChanged', refType: 'order', refId: 'o9' }));
+  });
+});
+
+describe('filing reports', () => {
+  let filed = 0;
+  const file = (who, extra = {}) => {
+    const id = `REP-${filed++}`;
+    return setDoc(doc(member(who), 'reports', id), {
+      id, reporterId: who.id, reportedUserId: SELLER.id, reason: 'other', detail: 'late',
+      status: 'open', adminId: null, adminNote: null, resolvedAt: null, _readers: [who.uid], ...extra,
+    });
+  };
+
+  it('a member reports another in their own name', async () => {
+    await assertSucceeds(file(SHOPPER));
+  });
+
+  it('not in someone else name, about oneself, or shown to the reported user', async () => {
+    await assertFails(file(SHOPPER, { reporterId: ADMIN.id }));
+    await assertFails(file(SHOPPER, { reportedUserId: SHOPPER.id }));
+    await assertFails(file(SHOPPER, { _readers: [SHOPPER.uid, SELLER.uid] }));
+  });
+
+  it('starts open, with no admin decision and a bounded detail', async () => {
+    await assertFails(file(SHOPPER, { status: 'actioned' }));
+    await assertFails(file(SHOPPER, { adminId: ADMIN.id }));
+    await assertFails(file(SHOPPER, { adminNote: 'suspend them' }));
+    await assertFails(file(SHOPPER, { detail: 'x'.repeat(1001) }));
+  });
+});
+
+describe('writes the app sends together', () => {
+  it('a new meetup: message, replaced proposal, proposal and notice', async () => {
+    const both = [SHOPPER.uid, SELLER.uid];
+    const meetup = (id) => ({
+      id, conversationId: 'c9', productId: 'p1', proposerId: SHOPPER.id, responderId: SELLER.id,
+      status: 'proposed', respondedAt: null, _readers: both,
+    });
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'conversations', 'c9'), {
+        id: 'c9', buyerId: SHOPPER.id, sellerId: SELLER.id, productId: 'p1', messages: [chatTip], _readers: both,
+      });
+      await setDoc(doc(ctx.firestore(), 'meetupAgreements', 'm1'), meetup('m1'));
+    });
+    const db = member(SHOPPER);
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'conversations', 'c9'), {
+      messages: [chatTip, { id: 'x', senderId: SHOPPER.id, text: '', type: 'meetupProposal' }], lastMessage: 'x',
+    });
+    batch.update(doc(db, 'meetupAgreements', 'm1'), { status: 'superseded', respondedAt: 'now' });
+    batch.set(doc(db, 'meetupAgreements', 'm2'), meetup('m2'));
+    batch.set(doc(db, 'notifications', 'n9'), {
+      id: 'n9', userId: SELLER.id, senderId: SHOPPER.id, readAt: null, type: 'meetupProposed',
+      refType: 'chat', refId: 'c9', _readers: [SELLER.uid],
+    });
+    await assertSucceeds(batch.commit());
+  });
+
+  it('an order for several listings', async () => {
+    const both = [SHOPPER.uid, SELLER.uid];
+    const ids = [...Array(10).keys()].map((i) => `many${i}`);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      for (const id of ids) {
+        await setDoc(doc(ctx.firestore(), 'products', id), { id, sellerId: SELLER.id, status: 'active' });
+      }
+    });
+    const db = member(SHOPPER);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'orders', 'o9'), {
+      id: 'o9', buyerId: SHOPPER.id, sellerId: SELLER.id, status: 'pending', productIds: ids, _readers: both,
+    });
+    for (const id of ids) {
+      batch.update(doc(db, 'products', id), { status: 'reserved', reservedOrderId: 'o9' });
+      batch.set(doc(db, 'reservedListingPreviousStatus', id), { key: id, value: 'active' });
+    }
+    await assertSucceeds(batch.commit());
   });
 });
 
@@ -683,5 +1063,49 @@ describe('admins', () => {
   });
   it('the old credentials collection is closed', async () => {
     await assertFails(getDocs(collection(member(ADMIN), 'credentials')));
+  });
+});
+
+describe('social features', () => {
+  const follow = 'social/' + SHOPPER.uid + '/followedShops/' + SELLER.id;
+  const device = 'social/' + SHOPPER.uid + '/devices/installation';
+  const activity = 'conversations/c9/activity/' + SHOPPER.id;
+  beforeEach(async () => env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await updateDoc(doc(db, 'users', SELLER.id), {accountType:'shop'});
+    await setDoc(doc(db,'conversations','c9'),{buyerId:SHOPPER.id,sellerId:SELLER.id,_readers:[SHOPPER.uid,SELLER.uid]});
+  }));
+  it('only participants read activity and each writes only their own status', async () => {
+    const me=member(SHOPPER), peer=member(SELLER), other=member(STRANGER);
+    const status={typingAt:serverTimestamp(),readId:'m1'};
+    await assertSucceeds(setDoc(doc(me,activity),status));
+    await assertSucceeds(getDoc(doc(peer,activity)));
+    await assertFails(getDoc(doc(other,activity)));
+    await assertFails(setDoc(doc(peer,activity),status));
+    await assertFails(setDoc(doc(me,activity),{...status,draft:'secret'}));
+    await assertFails(setDoc(doc(me,activity),{typingAt:new Date(0)}));
+    await assertSucceeds(updateDoc(doc(me,activity),{typingAt:null}));
+    await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'blockedUserPairs',SELLER.id+'|'+SHOPPER.id),{}));
+    await assertFails(getDoc(doc(peer,activity)));
+    await assertFails(setDoc(doc(me,activity),status));
+  });
+  it('follows are private, refer to another shop and are removable',async()=>{
+    const me=member(SHOPPER), peer=member(SELLER);
+    const data={userId:SHOPPER.id,shopId:SELLER.id,followedAt:serverTimestamp()};
+    await assertSucceeds(setDoc(doc(me,follow),data));
+    await assertSucceeds(getDocs(collection(me,'social',SHOPPER.uid,'followedShops')));
+    await assertFails(getDoc(doc(peer,follow)));
+    await assertFails(setDoc(doc(peer,follow),data));
+    await assertFails(setDoc(doc(me,follow),{...data,userId:BUYER.id}));
+    await assertFails(setDoc(doc(me,'social',SHOPPER.uid,'followedShops',BUYER.id),{...data,shopId:BUYER.id}));
+    await assertSucceeds(deleteDoc(doc(me,follow)));
+  });
+  it('device registrations cannot be read by other users or written by guests',async()=>{
+    const me=member(SHOPPER), data={token:'a'.repeat(100),updatedAt:serverTimestamp()};
+    await assertSucceeds(setDoc(doc(me,device),data));
+    await assertFails(getDoc(doc(member(SELLER),device)));
+    await assertFails(setDoc(doc(guest(),'social/uid-anon/devices/id'),data));
+    await assertFails(setDoc(doc(me,device),{...data,token:''}));
+    await assertSucceeds(deleteDoc(doc(me,device)));
   });
 });

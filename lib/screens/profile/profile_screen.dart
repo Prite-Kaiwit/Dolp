@@ -24,6 +24,7 @@ import 'my_reports_screen.dart';
 import 'my_shop_screen.dart';
 import 'notifications_screen.dart';
 import 'settings_screen.dart';
+import 'following_screen.dart';
 
 /// Who you are, what is waiting for you, then everything else as a list.
 class ProfileScreen extends StatelessWidget {
@@ -91,6 +92,12 @@ class ProfileScreen extends StatelessWidget {
                     const SizedBox(height: 14),
                     _shopCard(user, open),
                     const SizedBox(height: 12),
+                    MenuRow(
+                      plain: true,
+                      icon: Icons.storefront_outlined,
+                      title: 'ร้านที่ติดตาม',
+                      onTap: () => open(const FollowingScreen()),
+                    ),
                     MenuRow(
                       plain: true,
                       icon: Icons.notifications_outlined,

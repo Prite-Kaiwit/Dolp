@@ -28,11 +28,13 @@ import 'my_listings_screen.dart';
 class ProductDetailScreen extends StatefulWidget {
   final ProductModel product;
   final double? nearbyDistanceKm;
+  final Object? heroTag;
 
   const ProductDetailScreen({
     super.key,
     required this.product,
     this.nearbyDistanceKm,
+    this.heroTag,
   });
 
   @override
@@ -120,8 +122,11 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
             PageView.builder(
               itemCount: count,
               onPageChanged: (index) => setState(() => _photo = index),
-              itemBuilder: (context, index) =>
-                  ProductImage.forProduct(product, index: index),
+              itemBuilder: (context, index) => LikeablePhoto(
+                productId: product.id,
+                heroTag: index == 0 ? widget.heroTag : null,
+                child: ProductImage.forProduct(product, index: index),
+              ),
             ),
             if (product.type != ListingType.sell)
               Positioned(
@@ -520,6 +525,7 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
                   onPressed: blocked == null
                       ? () {
                           if (_addToCart(product)) {
+                            HapticFeedback.lightImpact();
                             flyToCart(
                               context,
                               _photoKey,

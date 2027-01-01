@@ -1,24 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../state/app_state.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
+import '../state/favorites.dart';
 import 'sea_motion.dart';
+export '../state/favorites.dart';
 
 class LikeButton extends StatefulWidget {
   final String productId;
   const LikeButton(this.productId, {super.key});
-
-  static SharedPreferences? _prefs;
-  static final _changes = ValueNotifier<int>(0);
-  static final _likes = <String, Set<String>>{};
-  static Future<void> initialize() async {
-    try {
-      _prefs = await SharedPreferences.getInstance();
-    } catch (error) {
-      debugPrint('Likes available in memory only: $error');
-    }
-  }
-
   @override
   State<LikeButton> createState() => _LikeButtonState();
 }
@@ -27,15 +16,11 @@ class _LikeButtonState extends State<LikeButton> {
   int _burst = 0;
   @override
   Widget build(BuildContext context) {
-    final key = 'dolp.likes.${AppState().currentUser.id}';
-    final likes = LikeButton._likes.putIfAbsent(
-      key,
-      () => LikeButton._prefs?.getStringList(key)?.toSet() ?? <String>{},
-    );
-    return ValueListenableBuilder(
-      valueListenable: LikeButton._changes,
-      builder: (context, _, _) {
-        final liked = likes.contains(widget.productId);
+    final favorites = Favorites.instance;
+    return ListenableBuilder(
+      listenable: favorites,
+      builder: (context, _) {
+        final liked = favorites.contains(widget.productId);
         final icon = Icon(
           liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
           size: 22,
@@ -52,21 +37,91 @@ class _LikeButtonState extends State<LikeButton> {
                 liked && _burst > 0 && !MediaQuery.disableAnimationsOf(context)
                 ? HeartBurst(key: ValueKey(_burst), child: icon)
                 : icon,
-            onPressed: () async {
-              if (!likes.remove(widget.productId)) {
-                likes.add(widget.productId);
-                _burst++;
-              }
-              LikeButton._changes.value++;
-              try {
-                await LikeButton._prefs?.setStringList(key, likes.toList());
-              } catch (error) {
-                debugPrint('Could not save likes: $error');
-              }
+            onPressed: () {
+              if (!liked) _burst++;
+              HapticFeedback.lightImpact();
+              favorites.setLiked(widget.productId, !liked);
             },
           ),
         );
       },
+    );
+  }
+}
+
+/// The explicit button remains the accessible way to like or unlike.
+class LikeablePhoto extends StatefulWidget {
+  final String productId;
+  final Object? heroTag;
+  final Widget child;
+  const LikeablePhoto({
+    super.key,
+    required this.productId,
+    this.heroTag,
+    required this.child,
+  });
+  @override
+  State<LikeablePhoto> createState() => _LikeablePhotoState();
+}
+
+class _LikeablePhotoState extends State<LikeablePhoto> {
+  int _burst = 0;
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final tag = widget.heroTag;
+    return GestureDetector(
+      excludeFromSemantics: true,
+      behavior: HitTestBehavior.opaque,
+      onDoubleTap: () {
+        if (!Favorites.instance.contains(widget.productId)) {
+          HapticFeedback.lightImpact();
+        }
+        Favorites.instance.setLiked(widget.productId, true);
+        if (!reduced) setState(() => _burst++);
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (tag != null && !reduced)
+            Hero(tag: tag, child: widget.child)
+          else
+            widget.child,
+          if (_burst > 0 && !reduced)
+            IgnorePointer(
+              child: Center(
+                child: TweenAnimationBuilder<double>(
+                  key: ValueKey(_burst),
+                  duration: const Duration(milliseconds: 780),
+                  tween: Tween(begin: 0, end: 1),
+                  onEnd: () => setState(() => _burst = 0),
+                  builder: (_, t, child) => Opacity(
+                    opacity: ((1 - t) * 3).clamp(0, 1),
+                    child: Transform.scale(
+                      scale: Curves.easeOutBack.transform((t * 3).clamp(0, 1)),
+                      child: child,
+                    ),
+                  ),
+                  child: const HeartBurst(
+                    child: Icon(
+                      Icons.favorite_rounded,
+                      size: 76,
+                      color: Color(0xFFFF5069),
+                      shadows: [
+                        Shadow(color: Colors.white, blurRadius: 10),
+                        Shadow(
+                          color: Colors.black26,
+                          offset: Offset(0, 4),
+                          blurRadius: 10,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -12,6 +12,8 @@ applicable; UI limits are not a substitute for server-side validation.
 | Seller address sharing | Seller/owner only, after an accepted agreement in that conversation; address is sent to the accepted partner as a chat message. If no address was saved, the seller must type it manually. |
 | Seller-home meetup | Agreement has no spot coordinates; label is generated from the product's neighborhood label. |
 | Meetup scheduling | Future time, no more than 30 days ahead. |
+| Changing a meetup | Accepting a new proposal in the chat moves the pending order to the new time and place, unless the seller already handed the goods over. |
+| Overdue meetup | Two hours after the agreed time, a pending order that is not handed over is shown as overdue. It is not cancelled automatically. |
 | Place label | Required, maximum 100 characters. |
 | Meetup note | Maximum 200 characters. |
 | Agreed public spot | Requires a selected `GeoLocation`; it is not the seller's home address. |
@@ -23,8 +25,10 @@ applicable; UI limits are not a substitute for server-side validation.
 |---|---|
 | Text message | Trimmed; blank text is rejected; maximum 1,000 characters, not silently truncated. |
 | Image message | One image per message, maximum 5 MiB. Bytes use `Uint8List` for web compatibility. |
+| Taking back a message | The sender only, by holding a text or picture, within 1 hour of sending. Its content is removed for both members and admins, and "ยกเลิกข้อความแล้ว" stays in its place. Not for meetups, shared addresses or notices, nor once either member has blocked the other. The app reports success only after the server has accepted it. The stored picture file itself remains (only admins may delete files), but no chat points to it any more. |
+| Deleting a chat | Only for the member who deletes: their messages disappear for good, while the other member and admins keep them. The chat returns, without the old messages, once either writes again. Orders and meetups are not cancelled, and a shared address stays on its order. |
 | Guest access | Guest cannot send messages, images, meetup proposals, or address shares. |
-| Block behavior | Blocking either direction hides users' listings from each other and prevents new messages, images, meetups, or orders. Existing chat and pending orders are retained. |
+| Block behavior | Blocking either direction hides users' listings from each other and prevents new messages, images, meetups, or orders. Only the member who blocked can undo it; if both blocked, both must. Existing chat and pending orders are retained. |
 | Report detail | Required and trimmed; maximum 1,000 characters. Order reports are limited to the buyer/seller pair. |
 | Dispute window | Pending orders, or completed orders within 7 days, may be reported as a dispute. |
 | Admin report note | Required for actions other than dismiss; UI maximum 500 characters. |
@@ -46,6 +50,18 @@ applicable; UI limits are not a substitute for server-side validation.
   protected actions. Their existing pending orders are not auto-cancelled.
 - Admin routes and AppState admin operations check the current role. This is
   client-side prototype authorization only.
+
+## Shops
+
+- An owner can close the shop until further notice or until a chosen day, when
+  it opens again by itself. While closed, its goods cannot be put in a cart or
+  ordered, but customers can still chat, and existing orders continue.
+- This is checked in the app only; Firestore rules do not check it.
+- Quick replies: at most 10 per shop, 200 characters each. Only the owner sees
+  them; buyers get three ready-made questions instead.
+- The sales summary counts completed orders only, for today, 7 or 30 days.
+  Trades count at their listed value, as in order totals; giveaways count as 0.
+- Cart totals leave out goods that can no longer be bought.
 
 ## Reviews
 

@@ -16,7 +16,10 @@ import 'persistence/shared_preferences_persistence_store.dart';
 import 'constants/app_info.dart';
 import 'theme/app_theme.dart';
 import 'screens/auth/splash_onboarding_screen.dart';
+import 'screens/main_navigation_screen.dart';
 import 'state/app_state.dart';
+import 'state/social.dart';
+import 'state/push_notifications.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,16 +28,77 @@ Future<void> main() async {
       'Anuphan',
     ], await rootBundle.loadString('assets/fonts/OFL.txt'));
   });
-  runApp(
-    const Directionality(
-      textDirection: TextDirection.ltr,
-      child: DolphinLoading(),
-    ),
-  );
-  await LikeButton.initialize();
-  AppState.configurePersistenceStore(await _createStore());
+  runApp(DolpApp(ready: _initialize()));
+}
+
+Future<bool> _initialize() async {
+  await Favorites.instance.initialize();
+  final store = await _createStore();
+  AppState.configurePersistenceStore(store);
   await AppState().initialize();
-  runApp(const DolpApp());
+  if (store is FirestorePersistenceStore) {
+    final auth = FirebaseAuth.instance;
+    final state = AppState();
+    void syncAccount() {
+      final user = auth.currentUser;
+      final member = state.currentUser;
+      final verified =
+          state.isLoggedIn &&
+          user != null &&
+          !user.isAnonymous &&
+          user.phoneNumber != null &&
+          user.uid == member.authUid;
+      Favorites.instance.bind(
+        FirebaseFirestore.instance,
+        verified ? user.uid : null,
+        member.id,
+      );
+      Social.instance.bind(
+        FirebaseFirestore.instance,
+        verified ? user.uid : null,
+        member.id,
+      );
+      PushNotifications.instance.bind(
+        FirebaseFirestore.instance,
+        verified ? user.uid : null,
+      );
+    }
+
+    state.addListener(syncAccount);
+    auth.userChanges().listen((_) => syncAccount());
+    syncAccount();
+  }
+  return AppState().isLoggedIn;
+}
+
+Widget _landingPage(bool signedIn) =>
+    signedIn ? const MainNavigationScreen() : const SplashOnboardingScreen();
+
+class _Startup extends StatelessWidget {
+  final Future<bool> ready;
+  const _Startup({required this.ready});
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: ready,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        Error.throwWithStackTrace(snapshot.error!, snapshot.stackTrace!);
+      }
+      return AnimatedSwitcher(
+        // Keep the ocean opaque while the destination fades in above it.
+        transitionBuilder: (child, animation) => child is DolphinLoading
+            ? child
+            : FadeTransition(opacity: animation, child: child),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 300),
+        child: snapshot.connectionState == ConnectionState.done
+            ? _landingPage(snapshot.requireData)
+            : const DolphinLoading(),
+      );
+    },
+  );
 }
 
 /// Uses Firestore when Firebase is set up for this platform, otherwise the
@@ -68,11 +132,13 @@ Future<PersistenceStore> _createStore() async {
 }
 
 class DolpApp extends StatelessWidget {
-  const DolpApp({super.key});
+  final Future<bool>? ready;
+  const DolpApp({super.key, this.ready});
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: PushNotifications.instance.navigator,
       title: appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
@@ -84,7 +150,9 @@ class DolpApp extends StatelessWidget {
         data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
         child: child!,
       ),
-      home: const SplashOnboardingScreen(),
+      home: ready == null
+          ? _landingPage(AppState().isLoggedIn)
+          : _Startup(ready: ready!),
     );
   }
 }

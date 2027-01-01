@@ -4,6 +4,7 @@ import '../../auth/phone_auth_service.dart';
 import '../../constants/app_info.dart';
 import '../../models/user.dart';
 import '../../state/app_state.dart';
+import '../../state/push_notifications.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/google_mark.dart';
 import '../../widgets/safety_tips_sheet.dart';
@@ -77,6 +78,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
                 const _GoogleLinkTile(),
                 const _SectionHeader('การแจ้งเตือน'),
+                const PushSwitch(),
                 ListTile(
                   leading: const Icon(Icons.notifications_active_outlined),
                   title: const Text('แจ้งเตือนประกาศใหม่ในพื้นที่'),

@@ -1,64 +1,64 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
-import 'brand_logo.dart';
+import 'package:flutter/services.dart';
 
-class DolphinLoading extends StatefulWidget {
+class DolphinLoading extends StatelessWidget {
   const DolphinLoading({super.key});
-  @override
-  State<DolphinLoading> createState() => _DolphinLoadingState();
-}
-
-class _DolphinLoadingState extends State<DolphinLoading>
-    with SingleTickerProviderStateMixin {
-  late final _wave = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  );
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _wave.reset();
-    } else if (!_wave.isAnimating) {
-      _wave.repeat();
-    }
-  }
 
   @override
-  void dispose() {
-    _wave.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: AppColors.aquaPale,
-    child: Center(
-      child: AnimatedBuilder(
-        animation: _wave,
-        child: const BrandLogo(size: 84),
-        builder: (context, child) {
-          final phase = 2 * math.pi * _wave.value;
-          return CustomPaint(
-            painter: _SeaPainter(_Effect.bubbles, _wave.value),
-            child: SizedBox.square(
-              dimension: 240,
-              child: Center(
-                child: Transform.translate(
-                  offset: Offset(0, -10 * math.sin(phase)),
-                  child: Transform.rotate(
-                    angle: 0.09 * math.sin(phase),
-                    child: child,
-                  ),
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: Semantics(
+        label: 'กำลังโหลด Dolp',
+        child: LayoutBuilder(
+          builder: (context, bounds) {
+            // Extend the sky and water past the original 540 x 600 scene.
+            final height = bounds.maxWidth * 600 / 540;
+            final center = bounds.maxHeight / 2;
+            final top = (center - height / 2).clamp(0.0, center);
+            final bottom = (center + height / 2).clamp(
+              center,
+              bounds.maxHeight,
+            );
+            return DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: const [
+                    Color(0xffecfaff),
+                    Color(0xffecfaff),
+                    Color(0xffe2f8ff),
+                    Color(0xffe2f8ff),
+                  ],
+                  stops: [
+                    0,
+                    top / bounds.maxHeight,
+                    bottom / bounds.maxHeight,
+                    1,
+                  ],
                 ),
               ),
-            ),
-          );
-        },
+              child: Center(
+                child: Image.asset(
+                  still
+                      ? 'assets/brand/dolphin_still.png'
+                      : 'assets/brand/dolphin_jump.gif',
+                  width: bounds.maxWidth,
+                  height: math.min(height, bounds.maxHeight),
+                  fit: BoxFit.cover,
+                  excludeFromSemantics: true,
+                ),
+              ),
+            );
+          },
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class RipplePin extends StatelessWidget {
@@ -175,7 +175,7 @@ void _play(
   Overlay.of(context).insert(entry);
 }
 
-enum _Effect { bubbles, ripple, heart, confetti }
+enum _Effect { ripple, heart, confetti }
 
 class _SeaPainter extends CustomPainter {
   final _Effect effect;
@@ -186,24 +186,6 @@ class _SeaPainter extends CustomPainter {
     final paint = Paint()..isAntiAlias = true;
     final center = size.center(Offset.zero);
     switch (effect) {
-      case _Effect.bubbles:
-        paint
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6;
-        for (var i = 0; i < 12; i++) {
-          final p = (t + i * .37) % 1;
-          final x =
-              (i.isEven ? 1 : -1) *
-              (62 + i % 4 * 11 + 6 * math.sin(p * 6.28 + i));
-          paint.color = AppColors.aqua.withValues(
-            alpha: .6 * math.sin(p * math.pi),
-          );
-          canvas.drawCircle(
-            center + Offset(x, 100 - p * 200),
-            3 + i % 5 * 1.4,
-            paint,
-          );
-        }
       case _Effect.ripple:
         if (t == 1) return;
         final p = t * 3 % 1;

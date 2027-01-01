@@ -31,6 +31,9 @@ or submit a report.
   +66 80 000 0002 and +66 80 000 0009 under "Phone numbers for testing",
   code 123456. These must match `firebaseTestPhones` in
   `lib/auth/phone_auth_service.dart`, which skips the device check for them.
+  Debug builds skip it for every number, so there any number added under
+  "Phone numbers for testing" works, and no other number does. Do not write
+  real people's numbers in the code: this repository is public.
 - Authentication > Settings > SMS region policy: **Allow** with Thailand
   (needs the Identity Platform upgrade). Without it every request, test
   numbers included, fails with `operation-not-allowed`.
@@ -66,8 +69,10 @@ Firebase user, so Firestore rules see the same user ID and phone either way.
 
 ## Resetting local data for QA
 
-- In debug builds, open the profile screen and use **Reset sample data**. This
-  clears local persistence and returns the app to its seeded Guest state.
+- In debug builds without Firebase, open the profile screen and use **Reset
+  sample data**. This clears local persistence and returns the app to its
+  seeded Guest state. The button is hidden while the app uses Firestore, where
+  a reset would delete or overwrite shared records.
 - Alternatively, clear the app's storage/data from the device or emulator's
   system app settings, then relaunch to create a fresh seeded state.
 - Web image bytes are memory-only and do not survive a reload; structured

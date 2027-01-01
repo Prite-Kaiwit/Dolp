@@ -22,6 +22,26 @@ void main() {
     conversationId = appState.openConversationForProduct('prod_1')!.id;
   });
 
+  test(
+    'inbox moves the latest conversation first without reordering storage',
+    () {
+      final productChat = appState.conversations.single;
+      final inquiry = appState.openShopInquiry('shop_01')!;
+      appState.conversations
+        ..clear()
+        ..add(productChat.copyWith(lastMessageTime: DateTime(2024, 1, 1)))
+        ..add(inquiry.copyWith(lastMessageTime: DateTime(2024, 1, 2)));
+
+      expect(appState.conversationsForCurrentUser.first.id, inquiry.id);
+      expect(appState.conversations.first.id, productChat.id);
+      expect(
+        appState.sendTextMessage(productChat.id, 'ยังอยู่ไหมครับ'),
+        isNull,
+      );
+      expect(appState.conversationsForCurrentUser.first.id, productChat.id);
+    },
+  );
+
   String? propose({
     required PickupType pickupType,
     required DateTime scheduledAt,

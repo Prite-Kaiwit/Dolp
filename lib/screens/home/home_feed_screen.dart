@@ -24,6 +24,8 @@ import '../order/cart_screen.dart';
 import '../profile/notifications_screen.dart';
 import '../profile/shop_profile_screen.dart';
 import 'search_filter_screen.dart';
+import 'favorites_screen.dart';
+import '../../widgets/dolphin_refresh.dart';
 
 class HomeFeedScreen extends StatefulWidget {
   /// Source of "now" for shop opening status; defaults to [DateTime.now].
@@ -92,6 +94,11 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                     ),
                   ),
                 IconButton(
+                  tooltip: 'รายการโปรด',
+                  icon: const Icon(Icons.favorite_border_rounded),
+                  onPressed: () => _open(const FavoritesScreen()),
+                ),
+                IconButton(
                   tooltip: 'ตะกร้า',
                   onPressed: () => _open(const CartScreen()),
                   icon: Badge.count(
@@ -104,82 +111,84 @@ class _HomeFeedScreenState extends State<HomeFeedScreen> {
                 const SizedBox(width: 8),
               ],
             ),
-            body: RefreshIndicator(
-              color: AppColors.oceanBlue,
-              onRefresh: () async {
-                await Future<void>.delayed(const Duration(milliseconds: 300));
-                if (mounted) setState(() {});
-              },
-              child: CustomScrollView(
-                slivers: [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: CustomSearchBar(
-                        readOnly: true,
-                        onTap: () => _open(const SearchFilterScreen()),
-                      ),
+            body: CustomScrollView(
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
+              slivers: [
+                DolphinRefresh(
+                  onRefresh: () async {
+                    await Future.wait([
+                      appState.reloadFromStore(),
+                      Future<void>.delayed(const Duration(milliseconds: 700)),
+                    ]);
+                    if (mounted) setState(() {});
+                  },
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(18, 4, 18, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: CustomSearchBar(
+                      readOnly: true,
+                      onTap: () => _open(const SearchFilterScreen()),
                     ),
                   ),
-                  if (openShops.isNotEmpty)
-                    SliverToBoxAdapter(child: _buildOpenShops(openShops, now)),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SectionHeading(
-                            'ของใกล้คุณ',
-                            actionLabel: _showMap
-                                ? 'ดูเป็นรายการ'
-                                : 'ดูบนแผนที่',
-                            onAction: () =>
-                                setState(() => _showMap = !_showMap),
-                          ),
-                          const SizedBox(height: 4),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                for (final filter in _filters)
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: ChoiceChip(
-                                      label: Text(filter),
-                                      selected: _selectedFilter == filter,
-                                      onSelected: (_) => setState(
-                                        () => _selectedFilter = filter,
-                                      ),
+                ),
+                if (openShops.isNotEmpty)
+                  SliverToBoxAdapter(child: _buildOpenShops(openShops, now)),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 14),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SectionHeading(
+                          'ของใกล้คุณ',
+                          actionLabel: _showMap ? 'ดูเป็นรายการ' : 'ดูบนแผนที่',
+                          onAction: () => setState(() => _showMap = !_showMap),
+                        ),
+                        const SizedBox(height: 4),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final filter in _filters)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    label: Text(filter),
+                                    selected: _selectedFilter == filter,
+                                    onSelected: (_) => setState(
+                                      () => _selectedFilter = filter,
                                     ),
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
-                    sliver: listed
-                        ? SliverList.builder(
-                            itemCount: productRowCount(products.length),
-                            itemBuilder: (_, index) =>
-                                ProductRow(products: products, index: index),
-                          )
-                        : SliverToBoxAdapter(
-                            child: _showMap
-                                ? NearbyProductsMap(
-                                    products: products,
-                                    userLocation: appState.currentLocation,
-                                    radiusKm: _selectedRadiusKm,
-                                  )
-                                : _buildEmptyState(),
-                          ),
-                  ),
-                ],
-              ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                  sliver: listed
+                      ? SliverList.builder(
+                          itemCount: productRowCount(products.length),
+                          itemBuilder: (_, index) =>
+                              ProductRow(products: products, index: index),
+                        )
+                      : SliverToBoxAdapter(
+                          child: _showMap
+                              ? NearbyProductsMap(
+                                  products: products,
+                                  userLocation: appState.currentLocation,
+                                  radiusKm: _selectedRadiusKm,
+                                )
+                              : _buildEmptyState(),
+                        ),
+                ),
+              ],
             ),
           ),
         );
